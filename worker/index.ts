@@ -1,4 +1,7 @@
 import { createSessionCookie, hasSession, passphraseMatches } from "./auth";
+import { validDay, type Correction, type Turn } from "./coach";
+import { instructorPrompt } from "./prompt";
+import { RESERVE, Store, type Database } from "./store";
 import { ACCENTS, MODEL, VOICES, checkSpeech, isTextTask, mintToken, runTextTask, type Accent, type Voice } from "./gemini";
 
 interface Limiter {
@@ -11,11 +14,15 @@ export interface Env {
   LOGIN_LIMIT: Limiter;
   TOKEN_LIMIT: Limiter;
   TEXT_LIMIT: Limiter;
+  DB: Database;
   ASSETS: { fetch(request: Request): Promise<Response> };
 }
 
 const MAX_TEXT = 8000;
 const MAX_AUDIO = 1_000_000; // base64 characters, about 23 seconds
+const MAX_LESSON = 200_000; // characters of saved transcript
+/** gemini-3.5-flash-lite, USD per token */
+const textCost = (use: { inputTokens: number; outputTokens: number }) => use.inputTokens * 0.3e-6 + use.outputTokens * 2.5e-6;
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
@@ -23,6 +30,33 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 async function readBody(request: Request): Promise<Record<string, unknown>> {
   const body = await request.json().catch(() => null);
   return body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+}
+
+const amount = (value: unknown): value is number => typeof value === "number" && value >= 0 && value < 1000;
+const isText = (value: unknown): value is string => typeof value === "string" && value.length <= 5000;
+
+/** Checks what the browser sends about a lesson. */
+function parseLesson(body: Record<string, unknown>) {
+  const { id, turns, cards, minutes, cost } = body;
+  if (typeof id !== "string") return null;
+  if (body.failed === true) return { id, failed: true, done: false, turns: [], cards: [], minutes: 0, cost: 0 };
+  if (!Array.isArray(turns) || turns.length > 300 || !Array.isArray(cards) || cards.length > 300 || !amount(minutes) || !amount(cost)) return null;
+  if (!turns.every((t) => t && isText(t.you) && isText(t.her) && (t.said === undefined || isText(t.said)))) return null;
+  if (!cards.every((c) => c && isText(c.said) && isText(c.better) && isText(c.reason))) return null;
+  return { id, failed: false, done: body.done === true, turns: turns as Turn[], cards: cards as Correction[], minutes, cost };
+}
+
+/** Updates her short memory of the student. Not essential, so a failure does not spoil the lesson. */
+async function remember(store: Store, lesson: string, turns: Turn[], env: Env, fetcher: typeof fetch) {
+  try {
+    const { memory } = await store.settings();
+    const transcript = turns.map((t) => `You: ${t.said ?? t.you}\nCamille: ${t.her}`).join("\n").slice(-12_000);
+    const result = await runTextTask(env.GEMINI_API_KEY, "memory", `Notes: ${memory || "none"}\n\nTranscript:\n${transcript}`, fetcher);
+    await store.set({ memory: /^none\.?$/i.test(result.text) ? "" : result.text.slice(0, 1000) });
+    await store.addCost(lesson, textCost(result));
+  } catch (error) {
+    console.error(error);
+  }
 }
 
 export async function handle(request: Request, env: Env, fetcher: typeof fetch = fetch): Promise<Response> {
@@ -33,6 +67,12 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
 
   if (url.pathname === "/api/session" && request.method === "GET") {
     return json({ signedIn: await hasSession(request, env.APP_PASSPHRASE) });
+  }
+  if (url.pathname === "/api/home" && request.method === "GET") {
+    if (!(await hasSession(request, env.APP_PASSPHRASE))) return json({ error: "Sign in first." }, 401);
+    const day = url.searchParams.get("day");
+    if (!validDay(day)) return json({ error: "Check your device's date." }, 400);
+    return json(await (await Store.open(env.DB)).home(day));
   }
   // Some avatars may not be redistributed, so only the owner can download them.
   if (url.pathname.startsWith("/avatars/")) {
@@ -56,27 +96,74 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
   if (url.pathname === "/api/token") {
     if (!(await hasSession(request, env.APP_PASSPHRASE))) return json({ error: "Sign in first." }, 401);
     if (!env.GEMINI_API_KEY) return json({ error: "GEMINI_API_KEY is not set on the server." }, 500);
-    const { voice = "Kore", accent = "fr-FR" } = await readBody(request);
+    const { voice = "Kore", accent = "fr-FR", kind = "full", day } = await readBody(request);
     if (!VOICES.includes(voice as Voice) || !ACCENTS.includes(accent as Accent)) {
       return json({ error: "Unknown voice or accent." }, 400);
     }
+    if (kind !== "full" && kind !== "short") return json({ error: "Unknown lesson type." }, 400);
+    if (!validDay(day)) return json({ error: "Check your device's date." }, 400);
     if (!(await env.TOKEN_LIMIT.limit({ key: "owner" })).success) {
       return json({ error: "Too many sessions started. Wait a minute." }, 429);
     }
+    const store = await Store.open(env.DB);
+    await store.finishLeftovers();
+    const [settings, spent, plan] = await Promise.all([store.settings(), store.spent(day), store.plan(kind, day)]);
+    if (spent + RESERVE[kind] > settings.cap) {
+      const shortFits = kind === "full" && spent + RESERVE.short <= settings.cap;
+      return json({
+        error: `This month's spending is $${spent.toFixed(2)} of your $${settings.cap.toFixed(2)} cap, so a new lesson could go over it. ` +
+          (shortFits ? "A 2-minute lesson still fits." : "It resets on the 1st, or you can change the cap in Settings."),
+      }, 402);
+    }
+    const lesson = await store.start(plan, day); // counts towards the cap from here on
     try {
-      const token = await mintToken(env.GEMINI_API_KEY, voice as Voice, accent as Accent, fetcher);
-      return json({ token, model: MODEL });
+      const token = await mintToken(
+        env.GEMINI_API_KEY, voice as Voice, accent as Accent, instructorPrompt(plan, settings.memory), fetcher);
+      return json({ token, model: MODEL, lesson });
     } catch (error) {
+      await store.discard(lesson);
       console.error(error);
       return json({ error: "Google refused to start a session. Check the server log." }, 502);
     }
+  }
+
+  if (url.pathname === "/api/lesson") {
+    if (!(await hasSession(request, env.APP_PASSPHRASE))) return json({ error: "Sign in first." }, 401);
+    if (Number(request.headers.get("Content-Length")) > MAX_LESSON) return json({ error: "Too long." }, 413);
+    const lesson = parseLesson(await readBody(request));
+    if (!lesson) return json({ error: "That lesson could not be read." }, 400);
+    const store = await Store.open(env.DB);
+    if (lesson.failed) {
+      await store.discard(lesson.id);
+      return json({});
+    }
+    await store.save(lesson.id, lesson);
+    const result = lesson.done ? await store.finish(lesson.id) : null;
+    if (!result) return json({});
+    const { turns, ...recap } = result;
+    if (recap.counted) await remember(store, lesson.id, turns, env, fetcher);
+    return json(recap);
+  }
+
+  if (url.pathname === "/api/settings") {
+    if (!(await hasSession(request, env.APP_PASSPHRASE))) return json({ error: "Sign in first." }, 401);
+    const { cap, goal, forget } = await readBody(request);
+    if (forget === true) {
+      await (await Store.open(env.DB)).set({ memory: "" });
+      return json({});
+    }
+    if (typeof cap !== "number" || !(cap >= 0 && cap <= 200) || !Number.isInteger(goal) || !((goal as number) >= 1 && (goal as number) <= 7)) {
+      return json({ error: "The cap must be $0 to $200, and the goal 1 to 7 days." }, 400);
+    }
+    await (await Store.open(env.DB)).set({ cap, goal: goal as number });
+    return json({});
   }
 
   if (url.pathname === "/api/text") {
     if (!(await hasSession(request, env.APP_PASSPHRASE))) return json({ error: "Sign in first." }, 401);
     if (!env.GEMINI_API_KEY) return json({ error: "GEMINI_API_KEY is not set on the server." }, 500);
     const { task, text } = await readBody(request);
-    if (!isTextTask(task) || typeof text !== "string" || !text.trim() || text.length > MAX_TEXT) {
+    if (!isTextTask(task) || task === "memory" || typeof text !== "string" || !text.trim() || text.length > MAX_TEXT) {
       return json({ error: "Unknown task, or text missing or too long." }, 400);
     }
     if (!(await env.TEXT_LIMIT.limit({ key: "owner" })).success) return json({ error: "Too many requests. Wait a minute." }, 429);

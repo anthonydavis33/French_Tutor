@@ -1,4 +1,10 @@
-export interface Turn { you: string; her: string }
+export interface Turn {
+  you: string;
+  her: string;
+  /** What the second listener heard. Missing if that check did not run. */
+  said?: string;
+  mistake?: boolean;
+}
 
 const NOTES_EVERY = 6; // replies
 
@@ -11,7 +17,7 @@ export class LessonLog {
   get current(): Turn { return this.turns[this.turns.length - 1]; }
 
   beginTurn() { this.turns.push({ you: "", her: "" }); }
-  add(who: keyof Turn, text: string) { this.current[who] += text; }
+  add(who: "you" | "her", text: string) { this.current[who] += text; }
 
   /** Old audio drops out of her memory, so every few replies the text is condensed into notes. */
   notesRequest(): { text: string; upTo: number } | null {

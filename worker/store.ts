@@ -1,0 +1,180 @@
+import {
+  grade, isLearned, isMistake, makePlan, mistakePhrase, review, weekOf,
+  type Correction, type Kind, type Known, type LastLesson, type Plan, type Turn,
+} from "./coach";
+import { PATH, PHRASES } from "./path";
+
+/** The parts of Cloudflare's D1 that are used here. */
+export interface Statement {
+  bind(...values: unknown[]): Statement;
+  first<T>(): Promise<T | null>;
+  all<T>(): Promise<{ results: T[] }>;
+  run(): Promise<unknown>;
+}
+export interface Database { prepare(sql: string): Statement; batch(statements: Statement[]): Promise<unknown> }
+
+export const DEFAULTS = { cap: 25, goal: 4, memory: "" };
+type Settings = typeof DEFAULTS;
+
+/** Set aside when a lesson starts, so one that crashes still counts towards the cap. USD. */
+export const RESERVE: Record<Kind, number> = { full: 0.9, short: 0.25 };
+/** Answers needed for a lesson to count towards the weekly goal. */
+const ANSWERS_TO_COUNT = 3;
+
+const TABLES = [
+  `CREATE TABLE IF NOT EXISTS phrases (id TEXT PRIMARY KEY, french TEXT NOT NULL, english TEXT NOT NULL,
+    due TEXT NOT NULL, card TEXT NOT NULL, recall_days INTEGER NOT NULL, last_recall TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS lessons (id TEXT PRIMARY KEY, day TEXT NOT NULL, kind TEXT NOT NULL, plan TEXT NOT NULL,
+    started INTEGER NOT NULL, reserved REAL NOT NULL, cost REAL NOT NULL DEFAULT 0, minutes REAL NOT NULL DEFAULT 0,
+    answers INTEGER NOT NULL DEFAULT 0, turns TEXT NOT NULL DEFAULT '[]', cards TEXT NOT NULL DEFAULT '[]',
+    result TEXT, finished INTEGER NOT NULL DEFAULT 0)`,
+  "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+];
+interface PhraseRow { id: string; french: string; english: string; due: string; card: string; recall_days: number; last_recall: string }
+interface LessonRow {
+  id: string; day: string; kind: Kind; plan: string; reserved: number; cost: number; minutes: number;
+  answers: number; turns: string; cards: string; result: string | null; finished: number;
+}
+
+export class Store {
+  private constructor(private db: Database) {}
+
+  static async open(db: Database) {
+    await db.batch(TABLES.map((sql) => db.prepare(sql)));
+    return new Store(db);
+  }
+
+  async settings(): Promise<Settings> {
+    const { results } = await this.db.prepare("SELECT key, value FROM settings").all<{ key: string; value: string }>();
+    return { ...DEFAULTS, ...Object.fromEntries(results.map(({ key, value }) => [key, JSON.parse(value)])) };
+  }
+  async set(values: Partial<Settings>) {
+    const sql = "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value";
+    await this.db.batch(Object.entries(values).map(([key, value]) => this.db.prepare(sql).bind(key, JSON.stringify(value))));
+  }
+
+  async known(): Promise<Known[]> {
+    const { results } = await this.db.prepare("SELECT * FROM phrases").all<PhraseRow>();
+    return results.map((row) => ({
+      // The path's own wording wins, so it can be corrected later.
+      ...(PHRASES.find((p) => p.id === row.id) ?? { id: row.id, french: row.french, english: row.english }),
+      due: row.due, card: JSON.parse(row.card), recallDays: row.recall_days, lastRecall: row.last_recall,
+    }));
+  }
+
+  /** This month's spend in USD. Unfinished lessons count for at least what was set aside. */
+  async spent(day: string): Promise<number> {
+    const row = await this.db.prepare(
+      "SELECT SUM(CASE WHEN finished = 1 THEN cost ELSE MAX(cost, reserved) END) AS total FROM lessons WHERE day LIKE ?",
+    ).bind(`${day.slice(0, 7)}-%`).first<{ total: number | null }>();
+    return row?.total ?? 0;
+  }
+
+  private async lastLesson(): Promise<LastLesson | null> {
+    const row = await this.db.prepare(
+      "SELECT day, result FROM lessons WHERE finished = 1 AND answers > 0 ORDER BY started DESC LIMIT 1",
+    ).first<LessonRow>();
+    return row?.result ? { day: row.day, ...JSON.parse(row.result) } : null;
+  }
+
+  async plan(kind: Kind, day: string): Promise<Plan> {
+    return makePlan(await this.known(), await this.lastLesson(), kind, day);
+  }
+
+  async start(plan: Plan, day: string, now = Date.now()): Promise<string> {
+    const id = crypto.randomUUID();
+    const ids = [...plan.review, ...plan.fresh, ...plan.bonus].map((p) => p.id);
+    await this.db.prepare("INSERT INTO lessons (id, day, kind, plan, started, reserved) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(id, day, plan.kind, JSON.stringify(ids), now, RESERVE[plan.kind]).run();
+    return id;
+  }
+  async discard(id: string) { await this.db.prepare("DELETE FROM lessons WHERE id = ? AND cost = 0 AND finished = 0").bind(id).run(); }
+
+  /** Called after every reply, so a crash loses at most one. Cost only goes up. */
+  async save(id: string, lesson: { turns: Turn[]; cards: Correction[]; minutes: number; cost: number }) {
+    const answers = lesson.turns.filter((t) => (t.said ?? t.you).trim()).length;
+    await this.db.batch([
+      this.db.prepare("UPDATE lessons SET cost = MAX(cost, ?) WHERE id = ?").bind(lesson.cost, id),
+      this.db.prepare("UPDATE lessons SET turns = ?, cards = ?, minutes = ?, answers = ? WHERE id = ? AND finished = 0")
+        .bind(JSON.stringify(lesson.turns), JSON.stringify(lesson.cards), lesson.minutes, answers, id),
+    ]);
+  }
+  async addCost(id: string, cost: number) {
+    await this.db.prepare("UPDATE lessons SET cost = cost + ? WHERE id = ?").bind(cost, id).run();
+  }
+
+  /** Grades a lesson once and updates the review schedule. Returns null if that was already done. */
+  async finish(id: string) {
+    const lesson = await this.db.prepare("UPDATE lessons SET finished = 1 WHERE id = ? AND finished = 0 RETURNING *")
+      .bind(id).first<LessonRow>();
+    if (!lesson) return null;
+    const turns: Turn[] = JSON.parse(lesson.turns);
+    const before = new Map((await this.known()).map((k) => [k.id, k]));
+    const planned = new Set<string>(JSON.parse(lesson.plan));
+    const phrases = [...before.values(), ...PHRASES.filter((p) => !before.has(p.id) && planned.has(p.id))];
+    const outcomes = grade(turns, phrases);
+    const updates: Known[] = [];
+    const result = { recalled: [] as string[], repeated: [] as string[], introduced: [] as string[], learned: [] as string[] };
+
+    for (const phrase of phrases) {
+      const outcome = outcomes.get(phrase.id);
+      if (!outcome) continue;
+      const old = before.get(phrase.id);
+      const next = review(phrase, old, outcome, lesson.day);
+      if (!old) result.introduced.push(phrase.french);
+      else if (next || outcome === "recalled") result[outcome].push(phrase.french);
+      if (!next) continue;
+      updates.push(next);
+      if (isLearned(next) && !(old && isLearned(old)) && !isMistake(next)) result.learned.push(phrase.french);
+    }
+    for (const card of JSON.parse(lesson.cards) as Correction[]) {
+      const phrase = mistakePhrase(card);
+      if (!phrase || before.has(phrase.id) || updates.some((u) => u.id === phrase.id)) continue;
+      updates.push(review(phrase, undefined, "repeated", lesson.day)!);
+    }
+
+    const upsert = `INSERT INTO phrases (id, french, english, due, card, recall_days, last_recall) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET due = excluded.due, card = excluded.card, recall_days = excluded.recall_days, last_recall = excluded.last_recall`;
+    await this.db.batch([
+      ...updates.map((k) => this.db.prepare(upsert)
+        .bind(k.id, k.french, k.english, k.due, JSON.stringify(k.card), k.recallDays, k.lastRecall)),
+      // With nothing saved at all, the real cost is unknown, so keep what was set aside.
+      this.db.prepare("UPDATE lessons SET result = ?, cost = CASE WHEN minutes = 0 AND cost = 0 THEN ? ELSE cost END WHERE id = ?")
+        .bind(JSON.stringify(result), turns.length ? 0 : lesson.reserved, id),
+    ]);
+    return { ...result, turns, answers: lesson.answers, counted: lesson.answers >= ANSWERS_TO_COUNT };
+  }
+
+  /** Lessons that never ended properly, such as after a crash. */
+  async finishLeftovers() {
+    const { results } = await this.db.prepare("SELECT id FROM lessons WHERE finished = 0").all<{ id: string }>();
+    for (const { id } of results) await this.finish(id);
+  }
+
+  /** Everything the home screen shows. */
+  async home(day: string) {
+    const [settings, known, spent, plan] = await Promise.all([this.settings(), this.known(), this.spent(day), this.plan("full", day)]);
+    const byId = new Map(known.map((k) => [k.id, k]));
+    const week = weekOf(day);
+    const { results } = await this.db.prepare(
+      "SELECT DISTINCT day FROM lessons WHERE answers >= ? AND day BETWEEN ? AND ?",
+    ).bind(ANSWERS_TO_COUNT, week[0], week[6]).all<{ day: string }>();
+    const practised = new Set(results.map((r) => r.day));
+    return {
+      started: known.length > 0,
+      unit: plan.unit,
+      review: plan.review.length,
+      fresh: plan.fresh.map((p) => p.french),
+      week: week.map((d) => ({ day: d, done: practised.has(d) })),
+      goal: settings.goal, cap: settings.cap, memory: settings.memory, spent,
+      units: PATH.map((u) => ({
+        title: u.title,
+        phrases: u.phrases.map((p) => {
+          const k = byId.get(p.id);
+          return { french: p.french, english: p.english, state: !k ? "new" : isLearned(k) ? "learned" : "learning" };
+        }),
+      })),
+    };
+  }
+}
+export type Home = Awaited<ReturnType<Store["home"]>>;

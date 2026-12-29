@@ -120,3 +120,12 @@ phone can be tested. No lessons, saved progress or styling. The report will cove
 - Avatar: [TalkingHead](https://github.com/met4citizen/TalkingHead), [HeadAudio](https://github.com/met4citizen/HeadAudio)
 - Epic: [MetaHuman license FAQ](https://www.metahuman.com/license), [EULA](https://www.unrealengine.com/eula/unrealengine), [EULA change log](https://www.unrealengine.com/eula-change-log/unreal)
 - Cloudflare: [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/), [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/), [limits](https://developers.cloudflare.com/workers/platform/limits/), [Access sessions](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/)
+
+## Changes since this plan
+
+- **Milestone 2** added a second listener (`gemini-3.5-flash-lite`), because the live model praised small slips. Measured
+  cost is about $0.35 per 10 minutes, without any reliable cache discount.
+- **Milestone 3** became a coach with a 10-unit path from zero, instead of separate scenarios.
+- **Sync, phone and reminders** moved to milestone 5. Until then progress is saved on the PC, in a local copy of the
+  same database (D1), and has to be copied across when the app is deployed.
+- **Milestone 4** is typing, more units and free conversation. **Milestone 6** is still the custom avatar.

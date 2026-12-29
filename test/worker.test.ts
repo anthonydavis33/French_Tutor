@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { createSessionCookie, hasSession } from "../worker/auth";
 import { handle, type Env } from "../worker/index";
+import type { Home } from "../worker/store";
+import { testDatabase } from "./database";
 
 const ORIGIN = "https://tutor.example";
 const PASS = "test-passphrase-long-enough";
 const limiter = (success = true) => ({ limit: vi.fn(async () => ({ success })) });
 const env = (extra: Partial<Env> = {}): Env => ({
   GEMINI_API_KEY: "secret-key", APP_PASSPHRASE: PASS, LOGIN_LIMIT: limiter(), TOKEN_LIMIT: limiter(), TEXT_LIMIT: limiter(),
+  DB: testDatabase(),
   ASSETS: { fetch: vi.fn(async () => new Response("glb")) }, ...extra,
 });
 const post = (path: string, body: unknown = {}, headers: Record<string, string> = {}) =>
@@ -60,6 +63,8 @@ describe("avatar files", () => {
   });
 });
 
+const TODAY = { day: new Date().toISOString().slice(0, 10) };
+
 describe("token endpoint", () => {
   it("refuses strangers without calling Google", async () => {
     const fetcher = google();
@@ -72,15 +77,17 @@ describe("token endpoint", () => {
     const cookie = await signedIn();
     expect((await handle(post("/api/token", {}, { ...cookie, Origin: "https://evil.example" }), env(), fetcher)).status).toBe(403);
     expect((await handle(new Request(`${ORIGIN}/api/token`, { headers: cookie }), env(), fetcher)).status).toBe(404);
-    expect((await handle(post("/api/token", { voice: "Nope" }, cookie), env(), fetcher)).status).toBe(400);
-    expect((await handle(post("/api/token", {}, cookie), env({ TOKEN_LIMIT: limiter(false) }), fetcher)).status).toBe(429);
+    expect((await handle(post("/api/token", { ...TODAY, voice: "Nope" }, cookie), env(), fetcher)).status).toBe(400);
+    expect((await handle(post("/api/token", { kind: "full", day: "2020-01-01" }, cookie), env(), fetcher)).status).toBe(400);
+    expect((await handle(post("/api/token", { ...TODAY, kind: "endless" }, cookie), env(), fetcher)).status).toBe(400);
+    expect((await handle(post("/api/token", TODAY, cookie), env({ TOKEN_LIMIT: limiter(false) }), fetcher)).status).toBe(429);
     expect(fetcher).not.toHaveBeenCalled();
   });
   it("mints a single-use, short-lived token with the setup locked in", async () => {
     const fetcher = google();
-    const response = await handle(post("/api/token", { accent: "auto" }, await signedIn()), env(), fetcher);
+    const response = await handle(post("/api/token", { ...TODAY, accent: "auto" }, await signedIn()), env(), fetcher);
     const text = await response.text();
-    expect(JSON.parse(text)).toEqual({ token: "auth_tokens/abc", model: "gemini-live-1" });
+    expect(JSON.parse(text)).toEqual({ token: "auth_tokens/abc", model: "gemini-live-1", lesson: expect.any(String) });
     expect(text).not.toContain("secret-key");
     const sent = JSON.parse(fetcher.mock.calls[0][1]!.body as string);
     expect(sent.uses).toBe(1);
@@ -93,7 +100,7 @@ describe("token endpoint", () => {
   });
   it("hides Google's error details from the browser", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const response = await handle(post("/api/token", {}, await signedIn()), env(), google(new Response("private detail", { status: 403 })));
+    const response = await handle(post("/api/token", TODAY, await signedIn()), env(), google(new Response("private detail", { status: 403 })));
     expect(response.status).toBe(502);
     expect(await response.text()).not.toContain("private detail");
     log.mockRestore();
@@ -139,5 +146,109 @@ describe("listening check", () => {
     expect(await status({ audio: "x".repeat(1_000_001) })).toBe(400);
     expect(await status({ audio: "UklGRg==" }, cookie, env({ TEXT_LIMIT: limiter(false) }))).toBe(429);
     expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe("lessons and the spending cap", () => {
+  const turns = [
+    { you: "", her: "Hello is Bonjour. Repeat after me." },
+    { you: "Bonjour", said: "Bonjour", mistake: false, her: "Great. How do you say thank you?" },
+    { you: "Merci", said: "Merci", mistake: false, her: "Yes! Please is: S'il vous plaît." },
+    { you: "un baguette", said: "un baguette", mistake: true, her: "Une baguette." },
+  ];
+  const cards = [{ said: "un baguette", better: "une baguette", reason: "Feminine." }];
+
+  /** One signed-in student with their own database. Google mints tokens and writes a memory note. */
+  async function student() {
+    const e = env();
+    const cookie = await signedIn();
+    const fetcher = vi.fn<typeof fetch>(async (url) => String(url).includes("auth_tokens")
+      ? Response.json({ name: "auth_tokens/abc" })
+      : Response.json({ candidates: [{ content: { parts: [{ text: "Likes baguettes." }] } }] }));
+    const send = (path: string, body: object) => handle(post(path, body, cookie), e, fetcher);
+    const start = async (kind = "full") => {
+      const response = await send("/api/token", { ...TODAY, kind });
+      return { status: response.status, ...(await response.json() as { lesson: string; error?: string }) };
+    };
+    const save = async (id: string, extra: object = {}) =>
+      (await send("/api/lesson", { id, turns, cards, minutes: 5, cost: 0.2, ...extra })).json();
+    const home = async () => (await handle(new Request(`${ORIGIN}/api/home?day=${TODAY.day}`, { headers: cookie }), e)).json() as Promise<Home>;
+    return { e, send, start, save, home, fetcher };
+  }
+
+  it("saves a lesson, grades it once and shows it on the home screen", async () => {
+    const { start, save, home, fetcher } = await student();
+    expect(await home()).toMatchObject({ started: false, spent: 0, unit: 0, fresh: ["Bonjour !", "Merci !", "S'il vous plaît."] });
+    const { lesson } = await start();
+    expect(await save(lesson)).toEqual({});
+    expect(await save(lesson, { done: true })).toMatchObject({ introduced: ["Bonjour !", "Merci !"], counted: true });
+    expect(await save(lesson, { done: true })).toEqual({});
+    const after = await home();
+    expect(after).toMatchObject({ started: true, memory: "Likes baguettes." });
+    expect(after.week.filter((d) => d.done)).toHaveLength(1);
+    expect(after.units[0].phrases.map((p) => p.state)).toEqual(["learning", "learning", "new", "new", "new"]);
+    expect(after.spent).toBeCloseTo(0.2);
+
+    await start(); // the next lesson knows what happened
+    const sent = JSON.parse(fetcher.mock.calls.at(-1)![1]!.body as string);
+    const prompt = sent.bidiGenerateContentSetup.systemInstruction.parts[0].text;
+    expect(prompt).toContain("Likes baguettes.");
+    expect(prompt).toContain("WARM-UP");
+  });
+
+  it("refuses a lesson that could pass the cap, without calling Google, but allows a short one that fits", async () => {
+    const { send, start, save, fetcher } = await student();
+    await send("/api/settings", { cap: 1, goal: 4 });
+    const { lesson } = await start();
+    await save(lesson, { done: true, cost: 0.6 });
+    const calls = fetcher.mock.calls.length;
+    const refused = await start();
+    expect(refused.status).toBe(402);
+    expect(refused.error).toContain("$0.60 of your $1.00 cap");
+    expect(refused.error).toContain("2-minute lesson still fits");
+    expect(fetcher.mock.calls).toHaveLength(calls);
+    expect((await start("short")).status).toBe(200);
+  });
+
+  it("counts a crashed lesson: what was set aside, or the last saved cost", async () => {
+    const { start, save, home } = await student();
+    await start();
+    expect((await home()).spent).toBeCloseTo(0.9);
+    const { lesson } = await start(); // finishes the first one, which saved nothing
+    await save(lesson, { cost: 0.3 });
+    await start("short");
+    expect((await home()).spent).toBeCloseTo(0.9 + 0.3 + 0.25);
+    expect((await home()).units[0].phrases[0].state).toBe("learning"); // its progress was kept
+  });
+
+  it("never lets a late save lower the cost, and does not charge for a lesson that never connected", async () => {
+    const { start, save, send, home } = await student();
+    const { lesson } = await start();
+    await save(lesson, { cost: 0.5 });
+    await save(lesson, { cost: 0.1, done: true });
+    await send("/api/lesson", { id: lesson, failed: true });
+    expect((await home()).spent).toBeCloseTo(0.5);
+    const second = await start();
+    await send("/api/lesson", { id: second.lesson, failed: true });
+    expect((await home()).spent).toBeCloseTo(0.5);
+  });
+
+  it("checks settings and lesson data, and refuses strangers", async () => {
+    const { send, home } = await student();
+    for (const bad of [{ cap: -1, goal: 4 }, { cap: 1000, goal: 4 }, { cap: 25, goal: 0 }, { cap: "25", goal: 4 }]) {
+      expect((await send("/api/settings", bad)).status).toBe(400);
+    }
+    expect((await send("/api/lesson", { id: "x", turns: [{ you: 1 }], cards: [], minutes: 1, cost: 0 })).status).toBe(400);
+    expect((await send("/api/lesson", { id: "x", turns: [], cards: [], minutes: 1, cost: -5 })).status).toBe(400);
+    expect((await home()).cap).toBe(25);
+    for (const path of ["/api/lesson", "/api/settings"]) expect((await handle(post(path), env())).status).toBe(401);
+    expect((await handle(new Request(`${ORIGIN}/api/home?day=${TODAY.day}`), env())).status).toBe(401);
+  });
+
+  it("forgets what it remembers when asked", async () => {
+    const { start, save, send, home } = await student();
+    await save((await start()).lesson, { done: true });
+    await send("/api/settings", { forget: true });
+    expect((await home()).memory).toBe("");
   });
 });

@@ -4,6 +4,8 @@ import { Player } from "./audio/player";
 import { CostMeter, median } from "./cost";
 import { LessonLog } from "./lesson";
 import { toWav } from "./audio/wav";
+import { showHome, showRecap, today, type Recap } from "./home";
+import { Pace, type Kind } from "./pace";
 import { cardFor, noteFor, type Heard } from "./listen";
 import { GeminiVoice, toBase64 } from "./voice/gemini";
 import type { Correction, VoiceProvider } from "./voice/types";
@@ -17,6 +19,10 @@ interface Running {
   mic: Mic;
   meter: CostMeter;
   log: LessonLog;
+  lesson: string; // id on the server
+  pace: Pace;
+  corrections: Correction[];
+  goodbye?: boolean; // she has started saying goodbye
   lastReply: Int16Array[]; // her latest turn, kept for replay
   avatar?: { close(): void };
   startedAt: number;
@@ -51,6 +57,36 @@ async function post(path: string, body: unknown) {
 
 function show(view: "login" | "ready" | "session") {
   for (const id of ["login", "ready", "session"]) $(id).hidden = id !== view;
+}
+
+async function refreshHome() {
+  if (mocked) return showHome((await import("./voice/mock")).MOCK_HOME);
+  const response = await fetch(`/api/home?day=${today()}`);
+  const data = await response.json();
+  if (response.status === 401) return show("login");
+  if (!response.ok) throw new Error(data.error);
+  showHome(data);
+}
+const showHomeError = (error: Error) => { $("error").textContent = `Could not load your progress. ${error.message ?? ""}`; };
+
+const minutesIn = (session: Running) => (performance.now() - session.startedAt) / 60_000;
+
+/** Saves the lesson so far. When done, the server grades it and sends back a recap. */
+async function saveLesson(session: Running, done = false): Promise<Recap | null> {
+  if (mocked) return null;
+  const response = await fetch("/api/lesson", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    // Lets the last save finish even if the page is closing. Browsers allow this only for small requests.
+    keepalive: done && session.log.transcript().length < 20_000,
+    body: JSON.stringify({
+      id: session.lesson, done, turns: session.log.turns, cards: session.corrections,
+      minutes: minutesIn(session), cost: session.meter.totals().cost,
+    }),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data.introduced ? data : null;
 }
 
 /** Subtitles start hidden on every turn, so listening comes first. */
@@ -90,6 +126,7 @@ async function showEnglish() {
 }
 
 function addCard({ said, better, reason }: Correction) {
+  running?.corrections.push({ said, better, reason });
   const card = document.createElement("li");
   for (const [label, text, french] of [["You said", said, true], ["Better", better, true], ["Why", reason, false]] as const) {
     if (!text) continue;
@@ -130,17 +167,17 @@ function replay(speed: number) {
   running.player.replay(running.lastReply, speed).catch((error) => { console.error(error); status("Could not replay that."); });
 }
 
-async function createVoice(): Promise<VoiceProvider> {
-  if (mocked) return new (await import("./voice/mock")).MockVoice();
-  const { token, model } = await post("/api/token", {
-    voice: $<HTMLSelectElement>("voice").value, accent: $<HTMLSelectElement>("accent").value,
+async function createVoice(kind: Kind): Promise<{ voice: VoiceProvider; lesson: string }> {
+  if (mocked) return { voice: new (await import("./voice/mock")).MockVoice(), lesson: "" };
+  const { token, model, lesson } = await post("/api/token", {
+    voice: $<HTMLSelectElement>("voice").value, accent: $<HTMLSelectElement>("accent").value, kind, day: today(),
   });
-  return new GeminiVoice(token, model);
+  return { voice: new GeminiVoice(token, model), lesson };
 }
 
-async function start() {
-  const button = $<HTMLButtonElement>("start");
-  button.disabled = true;
+async function start(kind: Kind) {
+  const buttons = [$<HTMLButtonElement>("start"), $<HTMLButtonElement>("start-short")];
+  buttons.forEach((button) => { button.disabled = true; });
   const pressedAt = performance.now();
   // Created inside the tap, because browsers block audio that starts without one.
   const player = new Player();
@@ -148,6 +185,7 @@ async function start() {
   const meter = new CostMeter();
   const log = new LessonLog();
   let voice: VoiceProvider | undefined;
+  let lesson = "";
   let avatar: Running["avatar"];
   holding = replyOpen = dropOldReply = false;
   checking = 0;
@@ -158,7 +196,8 @@ async function start() {
   $("transcript").textContent = "";
   hideSubtitles();
   $("report").textContent = "";
-  $("error").textContent = "";
+  $("error").textContent = $("notice").textContent = "";
+  $("recap").hidden = true;
   try {
     show("session");
     status("Loading…");
@@ -171,10 +210,14 @@ async function start() {
         .catch((error) => { console.error(error); $("avatar").hidden = true; }), // carry on with audio only
     ]);
     // Asked for last: the token must be used within a minute, and the mic prompt can take longer.
-    voice = await createVoice();
+    ({ voice, lesson } = await createVoice(kind));
     let firstAudio = true;
     // Replies download faster than they play, so wait for both to finish.
-    const yourTurn = () => { if (!holding && !replyOpen && !releasedAt) status("Your turn. Hold the button and speak."); };
+    const yourTurn = () => {
+      if (holding || replyOpen || releasedAt) return;
+      if (running?.goodbye) return void stop("");
+      status("Your turn. Hold the button and speak.");
+    };
     player.onIdle = yourTurn;
     await voice.connect({
       onAudio(pcm) {
@@ -183,6 +226,7 @@ async function start() {
         if (running) {
           if (newReply) running.lastReply = [];
           running.lastReply.push(pcm);
+          running.goodbye = running.pace.wrapping;
         }
         newReply = false;
         const heardIn = player.play(pcm);
@@ -199,17 +243,21 @@ async function start() {
         replyOpen = dropOldReply = false;
         if (!player.playing) yourTurn();
         showReport();
-        if (running) void refreshNotes(running);
+        if (running) {
+          void refreshNotes(running);
+          void saveLesson(running).catch(console.error); // tried again after the next reply
+        }
       },
       onUsage(usage) { meter.report(usage); },
       onClose(reason) { if (running) stop(`Session ended: ${reason}`); },
     });
-    running = { voice, player, mic, meter, log, lastReply: [], spoken: [], avatar, startedAt: performance.now(), latencies: [], frames: [], setupMs: NaN };
+    running = { voice, player, mic, meter, log, lesson, pace: new Pace(kind), corrections: [], lastReply: [], spoken: [], avatar, startedAt: performance.now(), latencies: [], frames: [], setupMs: NaN };
     countFrames(running);
-    voice.sendText("[app] The student is ready. Welcome them in English and start the lesson.");
+    voice.sendText("[app] The student is ready. Welcome them in English and begin.");
     status("Camille is about to speak…");
   } catch (error) {
     voice?.close();
+    if (lesson) void post("/api/lesson", { id: lesson, failed: true }).catch(console.error);
     mic.close();
     avatar?.close();
     player.close();
@@ -219,7 +267,7 @@ async function start() {
     $(signedOut ? "login-error" : "error").textContent = failure.name === "NotAllowedError"
       ? "The microphone is blocked. Allow it in the browser's site settings." : failure.message;
   } finally {
-    button.disabled = false;
+    buttons.forEach((button) => { button.disabled = false; });
   }
 }
 
@@ -234,7 +282,11 @@ function stop(message = "Session ended.") {
   session.player.close();
   $("talk").classList.remove("held");
   show("ready");
-  $("error").textContent = message;
+  $("notice").textContent = message;
+  void saveLesson(session, true)
+    .then((recap) => { if (recap && !running) showRecap(recap); })
+    .catch((error) => { $("error").textContent = `Could not save the end of the lesson. ${error.message}`; })
+    .then(refreshHome).catch(showHomeError);
 }
 
 function hold() {
@@ -257,6 +309,8 @@ function hold() {
     voice.sendNotes(`[app] Notes on the lesson so far: ${running.pendingNotes}`);
     running.pendingNotes = undefined;
   }
+  const paceNote = running.pace.noteAt(minutesIn(running));
+  if (paceNote) voice.sendNotes(paceNote);
   player.stop();
   voice.startTurn();
   mic.start(record);
@@ -269,16 +323,20 @@ const MAX_SAMPLES = 16000 * 20;
 const CHECK_TIMEOUT = 2000; // ms, after which she answers without it
 
 /** Has a second model listen for mistakes. Returns null when there is nothing useful to say. */
-async function listenCheck(session: Running): Promise<Heard | null> {
+async function listenCheck(session: Running, id: number): Promise<Heard | null> {
   const samples = session.spoken.reduce((sum, chunk) => sum + chunk.length, 0);
-  if (!$<HTMLInputElement>("careful").checked || samples < MIN_SAMPLES || samples > MAX_SAMPLES) return null;
+  if (samples < MIN_SAMPLES || samples > MAX_SAMPLES) return null;
   if (mocked) return { said: "(mock) un baguette", mistake: true, better: "une baguette", reason: "Baguette is feminine, so it takes une." };
+  const turn = session.log.current;
   const wav = await toWav(session.spoken, 16000).arrayBuffer();
   const request = post("/api/listen", { audio: toBase64(new Int16Array(wav)) }).then((result) => {
     session.meter.addTextTask(result.inputTokens, result.outputTokens);
+    // Progress is graded from this, even when it arrives too late for her to use.
+    if (checks === id || turn !== session.log.current) Object.assign(turn, { said: result.said, mistake: result.mistake });
     return result as Heard;
   });
   request.catch(() => {}); // it may still fail after the timeout
+  if (!$<HTMLInputElement>("careful").checked) return null;
   return Promise.race([request, new Promise<null>((resolve) => setTimeout(resolve, CHECK_TIMEOUT, null))]);
 }
 
@@ -303,7 +361,7 @@ async function release() {
   $("talk").classList.remove("held");
   status("Thinking…");
   const id = (checking = ++checks);
-  const heard = await listenCheck(session).catch((error) => { console.error(error); return null; });
+  const heard = await listenCheck(session, id).catch((error) => { console.error(error); return null; });
   if (running !== session || checking !== id) return; // ended, or the button was pressed again
   checking = 0;
   const card = heard && cardFor(heard);
@@ -363,11 +421,33 @@ $("login-form").addEventListener("submit", async (event) => {
     $<HTMLInputElement>("passphrase").value = "";
     $("login-error").textContent = "";
     show("ready");
+    await refreshHome().catch(showHomeError);
   } catch (error) {
     $("login-error").textContent = (error as Error).message;
   }
 });
-$("start").addEventListener("click", () => void start());
+$("start").addEventListener("click", () => void start("full"));
+$("start-short").addEventListener("click", () => void start("short"));
+$("settings").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    await post("/api/settings", { cap: $<HTMLInputElement>("cap").valueAsNumber, goal: Number($<HTMLSelectElement>("goal").value) });
+    await refreshHome();
+    $("settings-status").textContent = "Saved.";
+  } catch (error) {
+    $("settings-status").textContent = (error as Error).message;
+  }
+});
+$("forget").addEventListener("click", () => void post("/api/settings", { forget: true }).then(refreshHome).catch(showHomeError));
+
+// Choices that belong to this device rather than to the student's progress.
+for (const id of ["voice", "accent", "careful", "use-avatar"]) {
+  const input = $<HTMLInputElement>(id);
+  const box = input.type === "checkbox";
+  const saved = localStorage.getItem(id);
+  if (saved !== null) { if (box) input.checked = saved === "true"; else input.value = saved; }
+  input.addEventListener("change", () => localStorage.setItem(id, String(box ? input.checked : input.value)));
+}
 $("end").addEventListener("click", () => stop());
 $("replay").addEventListener("click", () => replay(1));
 $("slower").addEventListener("click", () => replay(0.7));
@@ -396,8 +476,12 @@ window.addEventListener("keyup", (event) => {
 window.addEventListener("blur", release);
 window.addEventListener("pagehide", () => stop());
 
-if (mocked) show("ready");
+if (mocked) { show("ready"); void refreshHome(); }
 else fetch("/api/session").then((r) => r.json()).then(
-  (data) => { show(data.signedIn ? "ready" : "login"); $("login-error").textContent = data.error ?? ""; },
+  (data) => {
+    show(data.signedIn ? "ready" : "login");
+    if (data.signedIn) refreshHome().catch(showHomeError);
+    $("login-error").textContent = data.error ?? "";
+  },
   () => { show("login"); $("login-error").textContent = "Cannot reach the server."; },
 );

@@ -20,20 +20,49 @@
       </section>
 
       <section id="ready" hidden>
-        <h1>Order at a café</h1>
-        <p>Learn five phrases with Camille, then use them to order.</p>
-        <button id="start" class="primary">Start the lesson</button>
+        <div id="recap" role="status" hidden></div>
+        <h1 id="unit-title">Loading…</h1>
+        <p id="today"></p>
+        <button id="start" class="primary">Start today's lesson</button>
+        <button id="start-short" class="wide">Just 2 minutes</button>
         <p id="error" class="error" role="alert"></p>
-        <div class="options">
-          <label>Voice
-            <select id="voice"><option>Kore</option><option>Aoede</option><option>Leda</option><option>Zephyr</option></select>
-          </label>
-          <label>Accent
-            <select id="accent"><option value="fr-FR">French (fr-FR)</option><option value="auto">Not set</option></select>
-          </label>
-          <label><input id="careful" type="checkbox" checked /> Careful listening (catches small slips, about 1 second slower)</label>
-          <label><input id="use-avatar" type="checkbox" checked /> Show avatar</label>
-        </div>
+        <p id="notice" role="status"></p>
+
+        <h2>This week</h2>
+        <ul id="week"></ul>
+        <p id="week-text"></p>
+
+        <h2>Your path</h2>
+        <ol id="path"></ol>
+
+        <details>
+          <summary>Settings</summary>
+          <p id="spend"></p>
+          <form id="settings">
+            <label>Monthly spending cap (US dollars) <input id="cap" type="number" min="0" max="200" step="1" required /></label>
+            <label>Weekly goal
+              <select id="goal">
+                <option value="1">1 day</option><option value="2">2 days</option><option value="3">3 days</option>
+                <option value="4">4 days</option><option value="5">5 days</option><option value="6">6 days</option><option value="7">7 days</option>
+              </select>
+            </label>
+            <button type="submit">Save</button>
+            <p id="settings-status" role="status"></p>
+          </form>
+          <div class="options">
+            <label>Voice
+              <select id="voice"><option>Kore</option><option>Aoede</option><option>Leda</option><option>Zephyr</option></select>
+            </label>
+            <label>Accent
+              <select id="accent"><option value="fr-FR">French (fr-FR)</option><option value="auto">Not set</option></select>
+            </label>
+            <label><input id="careful" type="checkbox" checked /> Careful listening (catches small slips, about 1 second slower)</label>
+            <label><input id="use-avatar" type="checkbox" checked /> Show avatar</label>
+          </div>
+          <h2>What Camille remembers about you</h2>
+          <p id="memory"></p>
+          <button id="forget">Forget this</button>
+        </details>
       </section>
 
       <section id="session" hidden>

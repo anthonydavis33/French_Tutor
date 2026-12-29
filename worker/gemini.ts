@@ -1,5 +1,3 @@
-import { CAFE, instructorPrompt } from "./prompt";
-
 export const MODEL = "gemini-live-1";
 export const SESSION_MINUTES = 15;
 
@@ -26,7 +24,7 @@ const SHOW_CORRECTION = {
 };
 
 /** The full session setup. Google locks it into the token, so the browser cannot change it. */
-export function sessionSetup(voice: Voice, accent: Accent) {
+export function sessionSetup(voice: Voice, accent: Accent, prompt: string) {
   return {
     model: `models/${MODEL}`,
     generationConfig: {
@@ -36,7 +34,7 @@ export function sessionSetup(voice: Voice, accent: Accent) {
         ...(accent === "auto" ? {} : { languageCode: accent }),
       },
     },
-    systemInstruction: { parts: [{ text: instructorPrompt(CAFE) }] },
+    systemInstruction: { parts: [{ text: prompt }] },
     tools: [{ functionDeclarations: [SHOW_CORRECTION] }],
     // Push-to-talk: the browser marks where each turn starts and ends.
     realtimeInputConfig: { automaticActivityDetection: { disabled: true } },
@@ -49,7 +47,7 @@ export function sessionSetup(voice: Voice, accent: Accent) {
 }
 
 export async function mintToken(
-  apiKey: string, voice: Voice, accent: Accent, fetcher: typeof fetch = fetch, now = Date.now(),
+  apiKey: string, voice: Voice, accent: Accent, prompt: string, fetcher: typeof fetch = fetch, now = Date.now(),
 ): Promise<string> {
   const response = await fetcher("https://generativelanguage.googleapis.com/v1beta/auth_tokens", {
     method: "POST",
@@ -58,7 +56,7 @@ export async function mintToken(
       uses: 1,
       newSessionExpireTime: new Date(now + 60_000).toISOString(),
       expireTime: new Date(now + SESSION_MINUTES * 60_000).toISOString(),
-      bidiGenerateContentSetup: sessionSetup(voice, accent),
+      bidiGenerateContentSetup: sessionSetup(voice, accent, prompt),
     }),
   });
   if (!response.ok) {
@@ -77,6 +75,10 @@ as they are. Reply with the translation only.`,
   notes: `These are earlier notes and a new transcript from a beginner French lesson. "You" is the student; speech
 recognition may have misheard them. Write updated notes for the teacher in under 90 words of plain English: which
 phrases are done, what the student got wrong, and exactly where the lesson is now. Reply with the notes only.`,
+  memory: `These are a French teacher's notes about a student, and the transcript of their latest lesson. "You" is the
+student; speech recognition may have misheard them. Rewrite the notes in under 80 words of plain English: facts the
+student shared about themselves, what they enjoy, and which sounds or kinds of phrase they find hard. Keep earlier facts
+that still hold. Leave out lesson scores, dates and anything sensitive. If there is nothing worth keeping, reply "None".`,
 };
 export type TextTask = keyof typeof TEXT_TASKS;
 export const isTextTask = (value: unknown): value is TextTask => typeof value === "string" && Object.hasOwn(TEXT_TASKS, value);

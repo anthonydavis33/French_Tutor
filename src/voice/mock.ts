@@ -1,3 +1,4 @@
+import type { Home } from "../../worker/store";
 import type { VoiceEvents, VoiceProvider } from "./types";
 
 /** Development only (open /?mock): plays a buzz as her reply, so the page can be tested for free. */
@@ -48,3 +49,13 @@ export class MockVoice implements VoiceProvider {
     }, 400 + count * 40));
   }
 }
+
+export const MOCK_HOME: Home = {
+  started: true, unit: 0, review: 2, fresh: ["Au revoir !"], goal: 4, cap: 25, spent: 1.23, memory: "",
+  week: ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"].map((day, i) => ({ day, done: i === 0 })),
+  units: [{ title: "First words", phrases: [
+    { french: "Bonjour !", english: "Hello", state: "learned" },
+    { french: "Merci !", english: "Thank you", state: "learning" },
+    { french: "Au revoir !", english: "Goodbye", state: "new" },
+  ] }],
+};
