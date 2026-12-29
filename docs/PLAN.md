@@ -92,17 +92,9 @@ live. Review and recap can run partly without the live model, which lowers it. M
 fee at your scale. Epic removed the clause restricting MetaHuman use with AI on 2026-10-30. The MetaHuman
 FAQ page still shows the old wording, but it only barred training or testing AI, not an AI-voiced character.
 
-**What the export needs**
-1. MetaHuman Creator in UE 5.6 or later, using a low LOD.
-2. Bake the 52 ARKit shapes to morph targets. MetaHuman faces run on bones and RigLogic and ship without them. This is the hard step.
-3. Build the 15 Oculus visemes from those shapes in Blender.
-4. Re-rig or rename the skeleton to Mixamo conventions, with a root named `Armature`.
-5. Replace strand hair with hair cards, and rebuild the skin and eye materials as standard glTF PBR.
-6. Compress with meshopt and WebP, to under 25 MiB.
-
-Community pipelines exist, including [metahuman-to-glb](https://github.com/creategamecharacters/metahuman-to-glb)
-and a [Fab plugin](https://www.fab.com/listings/88fa82af-3210-42e1-81f0-9a613da436ef). I have not tested
-them. Expect to lose fine lip and wrinkle correctives.
+**How it works:** design her in UE 5.8, export with the open-source
+[metahuman-to-glb](https://github.com/creategamecharacters/metahuman-to-glb), then run this repo's converter, which
+handles the skeleton, speech shapes, scale and compression. Steps and limits: [AVATAR.md](AVATAR.md).
 
 ## Milestone 1 scope
 
@@ -128,4 +120,4 @@ phone can be tested. No lessons, saved progress or styling. The report will cove
 - **Milestone 3** became a coach with a 10-unit path from zero, instead of separate scenarios.
 - **Sync, phone and reminders** moved to milestone 5. Until then progress is saved on the PC, in a local copy of the
   same database (D1), and has to be copied across when the app is deployed.
-- **Milestone 4** is typing, more units and free conversation. **Milestone 6** is still the custom avatar.
+- **Milestone 4** is typing, more units and free conversation. **Milestone 6** is the custom avatar, built from a MetaHuman.

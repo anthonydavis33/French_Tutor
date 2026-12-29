@@ -1,0 +1,70 @@
+diff --git a/5.7/native-glb/stages/00-unreal-assemble/tools/build_metahuman.py b/5.7/native-glb/stages/00-unreal-assemble/tools/build_metahuman.py
+index ef9acb8..5ee9207 100644
+--- a/5.7/native-glb/stages/00-unreal-assemble/tools/build_metahuman.py
++++ b/5.7/native-glb/stages/00-unreal-assemble/tools/build_metahuman.py
+@@ -467,9 +467,12 @@ def on_tick(dt: float) -> None:
+                 pipeline_enum = {
+                     "cinematic": unreal.MetaHumanDefaultPipelineType.CINEMATIC,
+                     "optimized": unreal.MetaHumanDefaultPipelineType.OPTIMIZED,
+-                    "dcc":       unreal.MetaHumanDefaultPipelineType.DCC,
++                    "dcc":       getattr(unreal.MetaHumanDefaultPipelineType, "DCC", None),  # removed in UE 5.8
+                 }[STATE["pipeline"].lower()]
+                 set_if(["pipeline_type", "PipelineType"], pipeline_enum)
++                # Local change: UE 5.8 builds into /Game/Unpacked/<Name> unless told otherwise.
++                if STATE["pipeline"].lower() != "dcc":
++                    set_if(["absolute_build_path", "AbsoluteBuildPath"], "/Game")
+ 
+                 if STATE["pipeline"].lower() == "dcc":
+                     set_if(["absolute_build_path", "AbsoluteBuildPath"],
+@@ -508,12 +511,14 @@ def on_tick(dt: float) -> None:
+                 for a in new_assets[:20]:
+                     log(f"  + {a}")
+                 write_status("SAVING", produced=new_assets)
+-                game_folder = f"/Game/{STATE['output_name']}"
++                game_folder = f"/Game/{character.get_name()}"
+                 try:
+                     unreal.EditorAssetLibrary.save_directory(
+                         game_folder, only_if_is_dirty=False, recursive=True)
+                 except Exception as e:
+                     log(f"  save_directory({game_folder}) warning: {e}")
++                for found in unreal.EditorAssetLibrary.list_assets(game_folder, recursive=True):
++                    log(f"  saved: {found}")
+                 unreal.EditorAssetLibrary.save_loaded_asset(character)
+ 
+                 # Reference screenshot — TODO: integrate after the
+@@ -644,6 +649,12 @@ def main() -> int:
+             log(f"existing face mesh morph_targets={len(morphs)}")
+     except Exception as e:
+         log(f"  rig-state probe failed (assuming not rigged): {e}")
++    # Local change: a character that was already fully rigged and textured by
++    # hand in the editor needs neither cloud request.
++    ready = subsystem.can_build_meta_human(character) and character.has_high_resolution_textures
++    if ready:
++        log("already rigged with high-resolution textures; skipping cloud requests")
++        already_blendshape_rig = True
+     if not already_blendshape_rig:
+         # Ask the cloud rig service for joints + blendshapes, NOT just
+         # joints (default). Without this, the resulting SkeletalMesh
+@@ -679,7 +690,7 @@ def main() -> int:
+     # When awaiting_rig is True, the tick callback fires this after
+     # is_auto_rigged flips (Epic cloud's auto_rig deposits an initial set
+     # of source textures and we don't want to race the request).
+-    if not STATE.get("awaiting_rig"):
++    if not ready and not STATE.get("awaiting_rig"):
+         log("firing request_texture_sources ...")
+         try:
+             try:
+diff --git a/5.7/native-glb/stages/01-unreal-glb-export/tools/export_glb.py b/5.7/native-glb/stages/01-unreal-glb-export/tools/export_glb.py
+index 19e4fb5..a18fa49 100644
+--- a/5.7/native-glb/stages/01-unreal-glb-export/tools/export_glb.py
++++ b/5.7/native-glb/stages/01-unreal-glb-export/tools/export_glb.py
+@@ -189,6 +189,9 @@ def _export_arkit_shape_sources(face_skm, out_dir):
+     pa_path = "/MetaHumanCharacter/Face/ARKit/PA_MetaHuman_ARKit_Mapping"
+     as_path = "/MetaHumanCharacter/Face/ARKit/AS_MetaHuman_ARKit_Mapping"
+ 
++    # Local change: a UE 5.8 commandlet has not indexed the plugin's content yet.
++    unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(
++        ["/MetaHumanCharacter/Face/ARKit"], force_rescan=True)
+     pa = unreal.EditorAssetLibrary.load_asset(pa_path)
+     a_seq = unreal.EditorAssetLibrary.load_asset(as_path)
+     if pa is None or a_seq is None:

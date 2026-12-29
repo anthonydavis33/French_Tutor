@@ -115,7 +115,8 @@ Google closes the session after 2 minutes of silence, and sessions last 15 minut
 - `src/typing.ts`, `src/practice.ts`: typing exercises, and the typing and chat screens
 - `src/voice/`: the voice provider interface and its Gemini version
 - `src/audio/`: microphone and playback
-- `src/avatar.ts`, `public/avatars/`: the avatar, swappable through `avatar.json`
+- `src/avatar.ts`, `public/avatars/`: the avatar, swappable through `avatar.json`. [docs/AVATAR.md](docs/AVATAR.md) explains how to make your own
+- `tools/avatar/`: checks avatars and converts them for the app
 - `src/lesson.ts`: the transcript, and the notes that keep her up to date once old audio is dropped
 - `src/listen.ts`: turns the listening check into cards
 - `src/cost.ts`: prices and cost tracking
