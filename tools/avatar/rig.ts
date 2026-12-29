@@ -98,7 +98,7 @@ export const METAHUMAN_VISEMES: typeof VISEMES = {
   viseme_E: mix({ jawOpen: 0.35, mouthStretchX: 0.25, mouthSmileX: 0.1 }),
   viseme_I: mix({ jawOpen: 0.15, mouthStretchX: 0.35, mouthSmileX: 0.2 }),
   viseme_O: mix({ jawOpen: 0.4, mouthFunnel: 0.35, mouthPucker: 0.45 }),
-  viseme_U: mix({ jawOpen: 0.12, mouthPucker: 0.9 }),
+  viseme_U: mix({ jawOpen: 0.15, mouthPucker: 1.6, mouthShrugLower: 0.6 }),
   viseme_PP: mix({ mouthRollLower: 0.4, mouthRollUpper: 0.4, mouthShrugLower: 0.5 }),
   viseme_FF: mix({ mouthRollLower: 0.7, mouthUpperUpX: 0.15 }),
   viseme_DD: mix({ jawOpen: 0.2, mouthLowerDownX: 0.1 }),

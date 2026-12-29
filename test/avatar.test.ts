@@ -139,7 +139,7 @@ describe("avatar converter", () => {
       const at = (mesh.getExtras().targetNames as string[]).indexOf("viseme_U");
       return mesh.listPrimitives()[0].listTargets()[at].getAttribute("POSITION")!.getArray()![1];
     };
-    expect(jawInU(true)).toBeCloseTo(-0.0024, 5); // 0.12 of jawOpen
+    expect(jawInU(true)).toBeCloseTo(-0.003, 5); // 0.15 of jawOpen
     expect(jawInU(false)).toBeCloseTo(0, 5);
   });
 

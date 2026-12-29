@@ -7,11 +7,16 @@ export const VISEMES = ["aa", "E", "I", "O", "U", "PP", "FF", "DD", "SS", "TH", 
 /** The mouth for each sound, mixed from the avatar's speech shapes. */
 const MOUTHS: Record<string, Pose> = {
   a: { aa: 0.95 }, e: { E: 0.5, I: 0.4 }, E: { E: 0.95 }, i: { I: 1 }, y: { U: 1 }, u: { U: 1 }, o: { O: 0.5, U: 0.5 }, O: { O: 0.8, aa: 0.1 },
-  2: { O: 0.3, U: 0.5 }, "@": { E: 0.4, aa: 0.25 }, A: { aa: 0.5, O: 0.45 }, 5: { E: 0.6, aa: 0.4 }, 0: { O: 0.65, U: 0.35 },
+  2: { O: 0.3, U: 0.65 }, "@": { E: 0.4, aa: 0.25 }, A: { aa: 0.5, O: 0.45 }, 5: { E: 0.6, aa: 0.4 }, 0: { O: 0.65, U: 0.35 },
   s: { SS: 0.8 }, S: { CH: 1 }, t: { DD: 0.55 }, k: { kk: 0.45 }, T: { TH: 0.9 }, r: { RR: 0.8, U: 0.2 }, j: { I: 0.7 },
 };
 /** Lip sounds stay clear even when short, and push the others aside. The number is how far. */
 const FIRM: Record<string, [string, number]> = { p: ["viseme_PP", 1], f: ["viseme_FF", 1], w: ["viseme_U", 0.85] };
+/** Rounded vowels. The lips push forward for them early and stay there a little, so a quick "vous" or "tu" still shows. The number is how far. */
+const ROUND: Record<string, number> = { u: 1, y: 1, o: 1, 2: 0.95, 0: 1 };
+const ROUND_LENGTH = 0.12; // seconds
+const ROUND_REACH = 0.08;
+const UNDER = 0.8; // how much of the rounding fully closed lips take away. Half-closed lips take much less.
 const VOWELS = "aeEiyuoO2@A50";
 const FREE = "tksT"; // made by the tongue, so the lips already take the shape of the next vowel
 const REACH = 0.095; // seconds. How far each sound blends into its neighbours. Animators start a mouth shape about 0.1 s early.
@@ -87,16 +92,27 @@ export class Lips {
     if (!reply) return { speaking: false, mouth };
     const { cues } = reply;
     const add = (pose: Pose, amount: number) => { for (const name in pose) mouth[`viseme_${name}`] += pose[name] * amount; };
-    const firm: Pose = {};
+    const [firm, round]: Pose[] = [{}, {}];
+    let rounded = 0;
     let speaking = false;
-    for (let i = Math.max(0, cues.findIndex((cue) => cue.end > t - REACH - FIRM_LENGTH)); i < cues.length && cues[i].start < t + REACH + FIRM_LENGTH; i++) {
+    for (let i = Math.max(0, cues.findIndex((cue) => cue.end > t - REACH - ROUND_LENGTH)); i < cues.length && cues[i].start < t + REACH + ROUND_LENGTH; i++) {
       const { sound, start, end, strength } = cues[i];
       if (FIRM[sound]) {
         const [name, most] = FIRM[sound];
-        const [middle, half] = [(start + end) / 2, Math.max(FIRM_LENGTH, end - start) / 2];
-        const near = share((middle + half - t) / FIRM_REACH) - share((middle - half - t) / FIRM_REACH);
+        // Next to a rounded vowel, the extra time comes from the other side, or a quick "ou" in "vous plaît" would vanish.
+        const extra = Math.max(0, FIRM_LENGTH - (end - start));
+        const [before, after] = [cues[i - 1], cues[i + 1]].map((cue) => (cue && ROUND[cue.sound] ? 0 : 1));
+        const early = before + after ? (extra * before) / (before + after) : extra / 2;
+        const near = bump({ start: start - early, end: end + extra - early }, t, 0, FIRM_REACH);
         if (near > 0) speaking = true;
         firm[name] = Math.max(firm[name] ?? 0, most * Math.sin((Math.PI / 2) * Math.min(1, near * 1.15)));
+        continue;
+      }
+      if (ROUND[sound]) {
+        const near = ROUND[sound] * Math.min(1, bump(cues[i], t, ROUND_LENGTH, ROUND_REACH) * 1.1);
+        if (near > 0) speaking = true;
+        for (const name in MOUTHS[sound]) round[`viseme_${name}`] = Math.max(round[`viseme_${name}`] ?? 0, MOUTHS[sound][name] * near);
+        rounded = Math.max(rounded, near);
         continue;
       }
       const amount = share((end - t) / REACH) - share((start - t) / REACH);
@@ -108,7 +124,8 @@ export class Lips {
       if (next) add(MOUTHS[next.sound], amount * 0.4);
     }
     const taken = Math.min(1, Object.values(firm).reduce((sum, n) => sum + n, 0));
-    for (const name of VISEMES) mouth[name] = mouth[name] * (1 - taken) + (firm[name] ?? 0);
+    // Closed lips can be pushed forward too, as in "vous plaît", so rounding partly stays under them.
+    for (const name of VISEMES) mouth[name] = mouth[name] * (1 - rounded) * (1 - taken) + (round[name] ?? 0) * (1 - UNDER * taken ** 2) + (firm[name] ?? 0);
     // Sound without known words, for example when the transcript is missing: open and close with her volume.
     if (!speaking && t > (cues.at(-1)?.end ?? 0) + 0.25) {
       const volume = reply.aligner.volume(t);
@@ -125,6 +142,12 @@ const FASTEST = 11; // per second. Real lips need almost a tenth of a second to 
 export function ease(from: number, to: number, dt: number): number {
   const step = (to - from) * (1 - Math.exp(-dt / EASE));
   return from + Math.sign(step) * Math.min(Math.abs(step), FASTEST * dt);
+}
+
+/** How much a sound shapes the mouth at t, 0 to 1, when it always gets at least `least` seconds around its middle. */
+function bump({ start, end }: Pick<Cue, "start" | "end">, t: number, least: number, reach: number): number {
+  const [middle, half] = [(start + end) / 2, Math.max(least, end - start) / 2];
+  return share((middle + half - t) / reach) - share((middle - half - t) / reach);
 }
 
 /** The part of a smooth bump from -1 to 1 that lies left of x. */

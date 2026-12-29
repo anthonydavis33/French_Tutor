@@ -26,11 +26,11 @@ const FRENCH = rules([
   ["x", "ks"], ["[sz]+", "s"], ["th|[tdnl]+", "t"], ["[pbm]+", "p"], ["[fvw]+", "f"], ["r+", "k"],
 ]);
 const ENGLISH = rules([
-  ["[ts]ion|cian", "S@t"], ["igh", "ai"], ["eigh|a[iy]|ey(?=.)", "ei"], ["ough", "O"], ["ould", "ut"], ["ee|ea|ie(?=C)", "i"], ["oo", "u"],
+  ["[ts]ion|cian", "S@t"], ["igh", "ai"], ["eigh|a[iy]|ey(?=.)", "ei"], ["ough", "O"], ["ould", "ut"], ["ee|ea|ie(?=C)", "i"], ["oo|ou(?=ps?$)|ue$|ui(?=[ct])", "u"],
   ["oa", "ou"], ["o[wu]", "au"], ["o[iy]", "Oi"], ["aw|au|al(?=[kl])", "O"], ["ew", "ju"], ["ar", "ar"], ["or", "Or"], ["[eiu]r|or$", "r"],
-  ["a(?=Ce[sd]?$)", "ei"], ["i(?=Ce[sd]?$)", "ai"], ["o(?=Ce[sd]?$)", "ou"], ["u(?=Ce[sd]?$)", "u"], ["(?<=[td])ed$", "@t"], ["ed$", "t"],
+  ["a(?=Ce[sd]?$)", "ei"], ["i(?=Ce[sd]?$)", "ai"], ["o(?=Ce[sd]?$)", "ou"], ["u(?=C[aeiou])|u$", "u"], ["(?<=[td])ed$", "@t"], ["ed$", "t"],
   ["le$", "@t"], ["es?$", ""], ["y$", "i"], ["y", "j"], ["a", "a"], ["e", "E"], ["i", "e"], ["o", "O"], ["u", "@"],
-  ["t?ch|sh|j|dge|g(?=[eiy])", "S"], ["th", "T"], ["ph", "f"], ["wh|w", "w"], ["qu", "kw"], ["wr|r+", "r"], ["c(?=[eiy])", "s"], ["h", "k"],
+  ["sch", "sk"], ["t?ch|sh|j|dge|g(?=[eiy])", "S"], ["th", "T"], ["ph", "f"], ["wh|w", "w"], ["qu", "kw"], ["wr|r+", "r"], ["c(?=[eiy])", "s"], ["h", "k"],
   ["ng(?!V)|ck|n?k|[cg]+", "k"], ["x", "ks"], ["[sz]+", "s"], ["[tdnl]+", "t"], ["[pbm]+", "p"], ["[fv]+", "f"],
 ]);
 
@@ -55,7 +55,21 @@ const ENGLISH_WORDS = list(`
   well=wEt done=t@t nice=tais time=taip right=rait left=tEft here=kir ask=ask answer=atsr because=pikOs masculine=paskj@tet feminine=fEp@tet
   people=pip@t morning=pOrtek evening=iftek night=tait day=tei hear=kir sound=sautt sounds=sautts phrase=freis sentence=sEtt@ts lesson=tEs@t
   excellent=Eks@t@tt wonderful=w@ttrf@t remember=ripEppr practice=praktes use=jus up=@p about=@paut me=pi out=aut need=tit want=wOt called=kOtt
-  close=ktous when=wEt also=Otsou too=tu her=kr his=kes him=kep friend=frEtt speak=spik learn=trt review=rifju question=kwEsS@t`);
+  close=ktous when=wEt also=Otsou too=tu her=kr his=kes him=kep friend=frEtt speak=spik learn=trt review=rifju question=kwEsS@t
+  group=krup soup=sup student=stutEt students=stutEts through=Tru move=puf lose=tus whose=kus shoe=Su shoes=Sus beautiful=pjutef@t put=put full=fut pull=put push=puS sugar=Sukr sure=Sur usually=juSu@ti
+  few=fju minute=petet minutes=petets study=st@ti studying=st@tiek`);
+/** French words that a lesson often puts inside an English sentence, and whose spelling does not give them away. */
+const FRENCH_TOO = new Set(`rue rouge jus jour jours nuit soupe soupes douche bureau bus vin eau lait pain fromage beurre sucre salade poulet poisson pomme pommes
+  verre bouteille tasse bleu bleue vert verte jaune noir noire blanc blanche rose gris brun bonne bonnes bon bons petit petite grand grande beau belle nouveau
+  nouvelle homme fille livre maison chambre porte voiture train gare metro ticket billet billets route tourne tournez droite droit gauche toujours jamais souvent
+  tout toute tous toutes suite sous chez voici alors aussi moins demi demie quart midi minuit matin lundi mardi mercredi jeudi vendredi samedi dimanche demain hier
+  janvier mars avril juin juillet septembre octobre novembre tard heure heures semaine mois an ans peux peut veux veut voulez voulons parle parlez parles aime
+  aimez adore habite habitez mange mangez bois buvez vais allez allons fait faites faire dire dites parler manger boire aller avons nom prenom rendez douze treize
+  quatorze quinze seize trente quarante cinquante soixante journée soirée nuits lentement combien quel quelle quels quelles pourquoi quand vu lu bu voulu pu super musique
+  aujourd'hui sel poivre viande legumes fruits gens rien personne ici cinema plage chat chien pluie soleil froid chaud`.split(/\s+/));
+/** Real words in both languages. Their neighbours decide. */
+const SHARED = new Set(`a as an or on me are plus pour son comment six ton ma pays client voyage bus train ticket route porte rose mars super fruits pain vert an
+  brun suite chat tout tasse demi grand petit fait dire sous sale bon personne`.split(/\s+/));
 
 function pronounce(word: string, language: Language): string {
   const known = (language === "fr" ? FRENCH_WORDS : ENGLISH_WORDS).get(word);
@@ -81,11 +95,13 @@ function pronounce(word: string, language: Language): string {
   return sounds.replace(/(.)\1+/g, "$1");
 }
 
-/** Below zero leans French, above zero English. Nothing here is certain, so neighbouring words break ties. */
+const SURE = 4;
+/** Below zero leans French, above zero English. Neighbouring words decide unless it is sure. */
 function lean(word: string): number {
-  const [french, english] = [FRENCH_WORDS.has(word), ENGLISH_WORDS.has(word)];
-  if (french !== english) return french ? -2 : 2;
-  if (/[àâéèêëîïôùûüçœ]/.test(word) || /^(qu|[cdjlmnst])'/.test(word)) return -3;
+  const [french, english] = [FRENCH_WORDS.has(word) || FRENCH_TOO.has(word), ENGLISH_WORDS.has(word)];
+  if (SHARED.has(word)) return french === english ? 0 : french ? -1 : 1;
+  if (french !== english) return french ? -SURE : SURE;
+  if (/[àâéèêëîïôùûüçœ]/.test(word) || /^(qu|[cdjlmnst])'/.test(word)) return -SURE;
   if (/'(s|t|re|ll|ve|d|m)$|[kw]|th|sh|ing$|ght|ee|oo|ly$/.test(word)) return 1.5;
   if (/eau|eux$|oi|ez$|ais$|ette$|qu|gn|[aeo]nt$|ille|ou[a-z]*r$|'/.test(word)) return -1.5;
   return 0;
@@ -100,7 +116,7 @@ export function toWords(text: string, before = 0): Word[] {
   const leans = found.map(([, word]) => lean(word));
   return found.map(([, word, after], i) => {
     const total = leans[i] * 3 + (leans[i - 1] ?? before) + (leans[i + 1] ?? 0) + ((leans[i - 2] ?? 0) + (leans[i + 2] ?? 0)) / 2;
-    const language = total < 0 ? "fr" : "en";
+    const language = (Math.abs(leans[i]) >= SURE ? leans[i] : total) < 0 ? "fr" : "en";
     return { text: word, language, sounds: pronounce(word, language), mark: /[!?]/.exec(after)?.[0] ?? /[.,:;…—]/.exec(after)?.[0] };
   });
 }

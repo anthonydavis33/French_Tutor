@@ -34,6 +34,18 @@ describe("sounds", () => {
     const words = toWords("Try it again: je voudrais un café, please. Welcome back!");
     expect(words.map(({ language }) => language).join(" ")).toBe("en en en fr fr fr fr en en en");
   });
+  it("keeps French words French inside an English sentence", () => {
+    const french = (text: string) => toWords(text).filter(({ language }) => language === "fr").map(({ text }) => text).join(" ");
+    expect(french("Say bonjour to a friend. The word rue has that sound, and rouge does too.")).toBe("bonjour rue rouge");
+    expect(french("It means today: aujourd'hui.")).toBe("aujourd'hui");
+    expect(french("Your son is six. We have a client in Paris.")).toBe("");
+    expect(french("Tu as un ticket ? Il a un chat.")).toBe("tu as un ticket il a un chat");
+  });
+  it("hears oo in both languages, however it is spelled", () => {
+    for (const word of ["rouge", "jour", "vous", "où", "bouteille", "toujours"]) expect(toWords(word)[0], word).toMatchObject({ language: "fr", sounds: expect.stringContaining("u") });
+    for (const word of ["rue", "jus", "tu", "sucre", "musique"]) expect(toWords(word)[0], word).toMatchObject({ language: "fr", sounds: expect.stringContaining("y") });
+    expect(say("soup group fruit student through school blue move sound")).toBe("sup krup frut stutEt Tru skut ptu puf sautt");
+  });
   it("finds sounds for every lesson word", () => {
     for (const { phrases } of PATH) for (const { french } of phrases) for (const word of toWords(french)) {
       expect(word.sounds, word.text).toMatch(/^[pfsStdkrTwjaeEiyuoO2@A50]+$/);
@@ -87,6 +99,17 @@ describe("lips", () => {
     const { mouth } = lips.pose(0.38);
     expect(mouth.viseme_PP).toBeGreaterThan(0.9);
     expect(mouth.viseme_aa).toBeLessThan(0.1);
+  });
+  it("rounds the lips even for a very short vowel between two lip sounds", () => {
+    const lips = new Lips();
+    lips.read("vous plaît");
+    // A quick "ou" of 50 ms, the way she says "s'il vous plaît".
+    (lips as any).current().cues = [["f", 1, 1.08], ["u", 1.08, 1.13], ["p", 1.13, 1.22], ["t", 1.22, 1.27], ["E", 1.27, 1.45]].map(([sound, start, end]) => ({ sound, start, end, strength: 1 }));
+    (lips as any).current().pieces.push({ at: 0, start: 0, length: 2 });
+    const at = (t: number) => lips.pose(t - 0.05).mouth;
+    expect(at(1.105).viseme_U).toBeGreaterThan(0.5);
+    expect(at(1.175).viseme_PP).toBeGreaterThan(0.9);
+    expect(at(1.4).viseme_U).toBeLessThan(0.05);
   });
   it("follows a slow replay and stops when she is cut off", () => {
     const lips = new Lips();
