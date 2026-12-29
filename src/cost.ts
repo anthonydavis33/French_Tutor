@@ -5,6 +5,9 @@ export const PRICES = {
   textIn: 0.75e-6, audioIn: 3e-6, textCached: 0.0375e-6, audioCached: 0.15e-6, textOut: 4.5e-6, audioOut: 12e-6,
 };
 
+/** gemini-3.5-flash-lite, for translations and notes. */
+const SMALL_TEXT = { input: 0.3e-6, output: 2.5e-6 };
+
 const count = (details: TokenDetail[] | undefined, audio: boolean) =>
   (details ?? []).filter((d) => (d.modality === "AUDIO") === audio)
     .reduce((sum, d) => sum + (d.tokenCount ?? 0), 0);
@@ -35,9 +38,13 @@ export class CostMeter {
   private turns: TurnUsage[] = [];
   private transcriptCharacters = 0;
   private turnOpen = false;
+  private textCost = 0;
 
   beginTurn() { this.turnOpen = false; }
   addTranscript(text: string) { this.transcriptCharacters += text.length; }
+  addTextTask(inputTokens: number, outputTokens: number) {
+    this.textCost += inputTokens * SMALL_TEXT.input + outputTokens * SMALL_TEXT.output;
+  }
   report(usage: TurnUsage) {
     if (this.turnOpen) this.turns[this.turns.length - 1] = usage;
     else this.turns.push(usage);
@@ -45,7 +52,7 @@ export class CostMeter {
   }
 
   totals() {
-    const transcripts = transcriptCost(this.transcriptCharacters);
+    const transcripts = transcriptCost(this.transcriptCharacters) + this.textCost;
     const sum = { cost: transcripts, costWithoutCache: transcripts, inputTokens: 0, cachedTokens: 0 };
     for (const usage of this.turns) {
       const turn = turnCost(usage);

@@ -1,4 +1,4 @@
-import { INSTRUCTOR_PROMPT } from "./prompt";
+import { CAFE, instructorPrompt } from "./prompt";
 
 export const MODEL = "gemini-live-1";
 export const SESSION_MINUTES = 15;
@@ -8,6 +8,22 @@ export const VOICES = ["Kore", "Aoede", "Leda", "Zephyr"] as const;
 export const ACCENTS = ["fr-FR", "auto"] as const;
 export type Voice = (typeof VOICES)[number];
 export type Accent = (typeof ACCENTS)[number];
+
+const field = (description: string) => ({ type: "STRING", description });
+const SHOW_CORRECTION = {
+  name: "show_correction",
+  description: "Shows the student a written card for one mistake they just made in French.",
+  behavior: "NON_BLOCKING", // she keeps talking while the card appears
+  parameters: {
+    type: "OBJECT",
+    properties: {
+      said: field("What the student actually said, mistake included, in French."),
+      better: field("The correct French."),
+      reason: field("Why, in plain English, 12 words at most."),
+    },
+    required: ["said", "better", "reason"],
+  },
+};
 
 /** The full session setup. Google locks it into the token, so the browser cannot change it. */
 export function sessionSetup(voice: Voice, accent: Accent) {
@@ -20,13 +36,15 @@ export function sessionSetup(voice: Voice, accent: Accent) {
         ...(accent === "auto" ? {} : { languageCode: accent }),
       },
     },
-    systemInstruction: { parts: [{ text: INSTRUCTOR_PROMPT }] },
+    systemInstruction: { parts: [{ text: instructorPrompt(CAFE) }] },
+    tools: [{ functionDeclarations: [SHOW_CORRECTION] }],
     // Push-to-talk: the browser marks where each turn starts and ends.
     realtimeInputConfig: { automaticActivityDetection: { disabled: true } },
     inputAudioTranscription: {},
     outputAudioTranscription: {},
-    // Google re-bills the conversation on every turn, so its size is capped.
-    contextWindowCompression: { triggerTokens: "16000", slidingWindow: { targetTokens: "8000" } },
+    // Google re-bills the conversation on every turn, so old audio is dropped early.
+    // The app sends short text notes so she still knows what has been covered.
+    contextWindowCompression: { triggerTokens: "6000", slidingWindow: { targetTokens: "2500" } },
   };
 }
 
@@ -49,4 +67,71 @@ export async function mintToken(
   const { name } = (await response.json()) as { name?: string };
   if (!name) throw new Error("Gemini token response had no name");
   return name;
+}
+
+export const TEXT_MODEL = "gemini-3.5-flash-lite";
+
+const TEXT_TASKS = {
+  translate: `Translate what a French teacher just said into natural English. Keep parts that are already English
+as they are. Reply with the translation only.`,
+  notes: `These are earlier notes and a new transcript from a beginner French lesson. "You" is the student; speech
+recognition may have misheard them. Write updated notes for the teacher in under 90 words of plain English: which
+phrases are done, what the student got wrong, and exactly where the lesson is now. Reply with the notes only.`,
+};
+export type TextTask = keyof typeof TEXT_TASKS;
+export const isTextTask = (value: unknown): value is TextTask => typeof value === "string" && Object.hasOwn(TEXT_TASKS, value);
+
+const LISTEN_TASK = `A beginner is speaking French and may make mistakes. First transcribe exactly the sounds spoken, word for
+word. Do NOT fix grammar: listen for whether the article is "un" (nasal vowel), "une" (yn), "le", "la" or absent. Then decide whether their French has a clear mistake in
+grammar, gender or wording that a teacher should correct.
+These are not mistakes: a correct but short or unusual phrase, English, hesitation, repetition,
+missing punctuation, a foreign accent, or anything you are unsure you heard.
+"better" is the corrected French. "reason" is one plain English sentence of at most 12 words. Leave both empty if there is
+no mistake. If there is no clear speech, leave "said" empty.`;
+
+const LISTEN_SCHEMA = {
+  type: "OBJECT",
+  properties: { said: { type: "STRING" }, mistake: { type: "BOOLEAN" }, better: { type: "STRING" }, reason: { type: "STRING" } },
+  required: ["said", "mistake", "better", "reason"],
+  propertyOrdering: ["said", "mistake", "better", "reason"],
+};
+
+async function askTextModel(apiKey: string, system: string, parts: object[], config: object, fetcher: typeof fetch) {
+  const response = await fetcher(`https://generativelanguage.googleapis.com/v1beta/models/${TEXT_MODEL}:generateContent`, {
+    method: "POST",
+    headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: "user", parts }],
+      generationConfig: { maxOutputTokens: 1000, ...config },
+    }),
+  });
+  if (!response.ok) throw new Error(`Gemini text request failed (${response.status}): ${(await response.text()).slice(0, 500)}`);
+  const data = (await response.json()) as {
+    candidates?: { content?: { parts?: { text?: string }[] } }[];
+    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
+  };
+  const text = (data.candidates?.[0]?.content?.parts ?? []).map((part) => part.text ?? "").join("").trim();
+  if (!text) throw new Error("Gemini text response was empty");
+  const usage = data.usageMetadata ?? {};
+  return {
+    text,
+    inputTokens: usage.promptTokenCount ?? 0,
+    outputTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
+  };
+}
+
+/** Small text jobs that do not need the live model. */
+export const runTextTask = (apiKey: string, task: TextTask, text: string, fetcher: typeof fetch = fetch) =>
+  askTextModel(apiKey, TEXT_TASKS[task], [{ text }], {}, fetcher);
+
+/**
+ * A second listener. The live model tends to hear what it expects, and praises small slips such as "une café".
+ * It is not told what the teacher asked for: with that, it wrote down the expected phrase instead of the spoken one.
+ */
+export async function checkSpeech(apiKey: string, wav: string, fetcher: typeof fetch = fetch) {
+  const parts = [{ inlineData: { mimeType: "audio/wav", data: wav } }, { text: "Check this recording." }];
+  const config = { responseMimeType: "application/json", responseSchema: LISTEN_SCHEMA };
+  const { text, ...usage } = await askTextModel(apiKey, LISTEN_TASK, parts, config, fetcher);
+  return { ...(JSON.parse(text) as { said: string; mistake: boolean; better: string; reason: string }), ...usage };
 }

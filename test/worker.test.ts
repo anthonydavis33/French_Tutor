@@ -6,7 +6,7 @@ const ORIGIN = "https://tutor.example";
 const PASS = "test-passphrase-long-enough";
 const limiter = (success = true) => ({ limit: vi.fn(async () => ({ success })) });
 const env = (extra: Partial<Env> = {}): Env => ({
-  GEMINI_API_KEY: "secret-key", APP_PASSPHRASE: PASS, LOGIN_LIMIT: limiter(), TOKEN_LIMIT: limiter(),
+  GEMINI_API_KEY: "secret-key", APP_PASSPHRASE: PASS, LOGIN_LIMIT: limiter(), TOKEN_LIMIT: limiter(), TEXT_LIMIT: limiter(),
   ASSETS: { fetch: vi.fn(async () => new Response("glb")) }, ...extra,
 });
 const post = (path: string, body: unknown = {}, headers: Record<string, string> = {}) =>
@@ -87,7 +87,8 @@ describe("token endpoint", () => {
     expect(Date.parse(sent.expireTime) - Date.now()).toBeLessThanOrEqual(15 * 60_000);
     expect(sent.fieldMask).toBeUndefined(); // no mask means every field is locked
     expect(sent.bidiGenerateContentSetup.realtimeInputConfig.automaticActivityDetection.disabled).toBe(true);
-    expect(sent.bidiGenerateContentSetup.contextWindowCompression.triggerTokens).toBe("16000");
+    expect(sent.bidiGenerateContentSetup.contextWindowCompression.triggerTokens).toBe("6000");
+    expect(sent.bidiGenerateContentSetup.tools[0].functionDeclarations[0].name).toBe("show_correction");
     expect(sent.bidiGenerateContentSetup.generationConfig.speechConfig.languageCode).toBeUndefined();
   });
   it("hides Google's error details from the browser", async () => {
@@ -96,5 +97,47 @@ describe("token endpoint", () => {
     expect(response.status).toBe(502);
     expect(await response.text()).not.toContain("private detail");
     log.mockRestore();
+  });
+});
+
+describe("text endpoint", () => {
+  const reply = () => google(Response.json({
+    candidates: [{ content: { parts: [{ text: " A coffee, please. " }] } }],
+    usageMetadata: { promptTokenCount: 40, candidatesTokenCount: 5, thoughtsTokenCount: 2 },
+  }));
+  it("translates and reports what it used", async () => {
+    const response = await handle(post("/api/text", { task: "translate", text: "Un café" }, await signedIn()), env(), reply());
+    expect(await response.json()).toEqual({ text: "A coffee, please.", inputTokens: 40, outputTokens: 7 });
+  });
+  it("refuses strangers, unknown tasks, long text and too many requests without calling Google", async () => {
+    const fetcher = reply();
+    const cookie = await signedIn();
+    const status = async (body: unknown, headers = cookie as Record<string, string>, e = env()) =>
+      (await handle(post("/api/text", body, headers), e, fetcher)).status;
+    expect(await status({ task: "translate", text: "x" }, {})).toBe(401);
+    expect(await status({ task: "toString", text: "x" })).toBe(400);
+    expect(await status({ task: "notes", text: "x".repeat(8001) })).toBe(400);
+    expect(await status({ task: "notes", text: "x" }, cookie, env({ TEXT_LIMIT: limiter(false) }))).toBe(429);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe("listening check", () => {
+  const verdict = { said: "une café", mistake: true, better: "un café", reason: "Masculine." };
+  const reply = () => google(Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(verdict) }] } }] }));
+  it("returns what was heard", async () => {
+    const response = await handle(post("/api/listen", { audio: "UklGRg==" }, await signedIn()), env(), reply());
+    expect(await response.json()).toMatchObject(verdict);
+  });
+  it("refuses strangers, bad audio and too many requests without calling Google", async () => {
+    const fetcher = reply();
+    const cookie = await signedIn();
+    const status = async (body: unknown, headers = cookie as Record<string, string>, e = env()) =>
+      (await handle(post("/api/listen", body, headers), e, fetcher)).status;
+    expect(await status({ audio: "UklGRg==" }, {})).toBe(401);
+    expect(await status({})).toBe(400);
+    expect(await status({ audio: "x".repeat(1_000_001) })).toBe(400);
+    expect(await status({ audio: "UklGRg==" }, cookie, env({ TEXT_LIMIT: limiter(false) }))).toBe(429);
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });

@@ -8,12 +8,16 @@ export interface TurnUsage {
   thoughtsTokenCount?: number;
 }
 
+/** One mistake, shown as a card. */
+export interface Correction { said: string; better: string; reason: string }
+
 export interface VoiceEvents {
   /** 16-bit mono PCM at 24 kHz. */
   onAudio(pcm: Int16Array): void;
   onTranscript(who: "you" | "her", text: string): void;
   /** Her reply is complete, or was cut off because the student started talking. */
   onReplyEnd(interrupted: boolean): void;
+  onCorrection(correction: Correction): void;
   onUsage(usage: TurnUsage): void;
   onClose(reason: string): void;
 }
@@ -25,6 +29,9 @@ export interface VoiceProvider {
   /** 16-bit mono PCM at 16 kHz, only between startTurn and endTurn. */
   sendAudio(pcm: Int16Array): void;
   endTurn(): void;
+  /** Says something to her as text, and she answers. */
   sendText(text: string): void;
+  /** Adds background notes without making her answer. */
+  sendNotes(text: string): void;
   close(): void;
 }

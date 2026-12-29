@@ -15,10 +15,14 @@ input:not([type="checkbox"]), select, button { font: inherit; padding: 0.6rem 0.
 #talk.held { background: #b91c1c; }
 #avatar { height: 45vh; }
 #status { min-height: 1.5em; text-align: center; }
-#log { max-height: 25vh; overflow-y: auto; margin-block: 1rem; }
-#log p { margin: 0.25rem 0; }
-#log p::before { font-weight: 600; }
-#log p[data-who="you"]::before { content: "You: "; }
-#log p[data-who="her"]::before { content: "Camille: "; }
+.listen { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-block: 0.75rem; }
+#subtitles p { margin: 0.25rem 0; text-align: center; }
+#french { font-size: 1.2rem; }
+h2 { font-size: 1rem; margin-block: 1rem 0.5rem; }
+#cards { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.5rem; }
+#cards li { border: 1px solid light-dark(#cbd5e1, #475569); border-radius: 8px; padding: 0.6rem 0.8rem; }
+#cards p { margin: 0; }
+.label { color: light-dark(#475569, #94a3b8); }
+.better { font-weight: 600; font-size: 1.1rem; }
 .error { color: light-dark(#b91c1c, #fca5a5); }
 pre { white-space: pre-wrap; }

@@ -20,8 +20,13 @@ export class MockVoice implements VoiceProvider {
     }
   }
   sendAudio() {}
-  endTurn() { this.events?.onTranscript("you", "(mock) bonjour"); this.reply(); }
+  endTurn() {
+    this.events?.onTranscript("you", "(mock) un baguette");
+    this.events?.onCorrection({ said: "un baguette", better: "une baguette", reason: "Baguette is feminine, so it takes une." });
+    this.reply();
+  }
   sendText() { this.reply(); }
+  sendNotes() {}
   close() { this.timers.forEach(clearTimeout); this.events?.onClose("mock closed"); }
 
   private reply() {
@@ -34,7 +39,7 @@ export class MockVoice implements VoiceProvider {
     }
     this.timers.push(window.setTimeout(() => {
       this.timers = [];
-      this.events?.onTranscript("her", "(mock) reply");
+      this.events?.onTranscript("her", "(mock) Bien ! Now repeat: une baguette, s'il vous plaît.");
       this.events?.onUsage({
         promptTokensDetails: [{ modality: "TEXT", tokenCount: 600 }, { modality: "AUDIO", tokenCount: 200 }],
         responseTokensDetails: [{ modality: "AUDIO", tokenCount: 250 }],

@@ -1,5 +1,5 @@
 import { createSessionCookie, hasSession, passphraseMatches } from "./auth";
-import { ACCENTS, MODEL, VOICES, mintToken, type Accent, type Voice } from "./gemini";
+import { ACCENTS, MODEL, VOICES, checkSpeech, isTextTask, mintToken, runTextTask, type Accent, type Voice } from "./gemini";
 
 interface Limiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
@@ -10,8 +10,12 @@ export interface Env {
   APP_PASSPHRASE: string;
   LOGIN_LIMIT: Limiter;
   TOKEN_LIMIT: Limiter;
+  TEXT_LIMIT: Limiter;
   ASSETS: { fetch(request: Request): Promise<Response> };
 }
+
+const MAX_TEXT = 8000;
+const MAX_AUDIO = 1_000_000; // base64 characters, about 23 seconds
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
@@ -65,6 +69,39 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
     } catch (error) {
       console.error(error);
       return json({ error: "Google refused to start a session. Check the server log." }, 502);
+    }
+  }
+
+  if (url.pathname === "/api/text") {
+    if (!(await hasSession(request, env.APP_PASSPHRASE))) return json({ error: "Sign in first." }, 401);
+    if (!env.GEMINI_API_KEY) return json({ error: "GEMINI_API_KEY is not set on the server." }, 500);
+    const { task, text } = await readBody(request);
+    if (!isTextTask(task) || typeof text !== "string" || !text.trim() || text.length > MAX_TEXT) {
+      return json({ error: "Unknown task, or text missing or too long." }, 400);
+    }
+    if (!(await env.TEXT_LIMIT.limit({ key: "owner" })).success) return json({ error: "Too many requests. Wait a minute." }, 429);
+    try {
+      return json(await runTextTask(env.GEMINI_API_KEY, task, text, fetcher));
+    } catch (error) {
+      console.error(error);
+      return json({ error: "Google could not process that text." }, 502);
+    }
+  }
+
+  if (url.pathname === "/api/listen") {
+    if (!(await hasSession(request, env.APP_PASSPHRASE))) return json({ error: "Sign in first." }, 401);
+    if (!env.GEMINI_API_KEY) return json({ error: "GEMINI_API_KEY is not set on the server." }, 500);
+    if (Number(request.headers.get("Content-Length")) > MAX_AUDIO + MAX_TEXT) return json({ error: "Too long." }, 413);
+    const { audio } = await readBody(request);
+    if (typeof audio !== "string" || !audio || audio.length > MAX_AUDIO) {
+      return json({ error: "Audio missing or too long." }, 400);
+    }
+    if (!(await env.TEXT_LIMIT.limit({ key: "owner" })).success) return json({ error: "Too many requests. Wait a minute." }, 429);
+    try {
+      return json(await checkSpeech(env.GEMINI_API_KEY, audio, fetcher));
+    } catch (error) {
+      console.error(error);
+      return json({ error: "Google could not check that recording." }, 502);
     }
   }
   return json({ error: "Not found" }, 404);

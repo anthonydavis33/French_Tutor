@@ -1,3 +1,5 @@
+import { toWav } from "./wav";
+
 const RATE = 24000;
 const LEAD_S = 0.06; // small cushion against network jitter
 
@@ -8,6 +10,7 @@ export class Player {
   private readonly delay = this.context.createDelay(0.5);
   private sources = new Set<AudioBufferSourceNode>();
   private nextStart = 0;
+  private replaying?: { audio: HTMLAudioElement; done(): void };
   /** Called when everything received so far has been played. */
   onIdle?: () => void;
 
@@ -18,7 +21,7 @@ export class Player {
   /** Delays only what you hear, to give the lip-sync time to catch up. */
   setHeadStart(seconds: number) { this.delay.delayTime.value = seconds; }
 
-  get playing() { return this.sources.size > 0; }
+  get playing() { return this.sources.size > 0 || !!this.replaying; }
 
   /** Returns how long until this chunk is heard, in ms. */
   play(pcm: Int16Array): number {
@@ -40,7 +43,34 @@ export class Player {
     return (start - now + this.delay.delayTime.value + (this.context.outputLatency || 0)) * 1000;
   }
 
+  /** Plays saved audio again. Slowing it down keeps the pitch. It goes through `speech`, so the lips move too. */
+  async replay(chunks: Int16Array[], speed: number) {
+    this.stop();
+    const url = URL.createObjectURL(toWav(chunks, RATE));
+    const audio = new Audio(url);
+    audio.preservesPitch = true;
+    audio.playbackRate = speed;
+    const node = this.context.createMediaElementSource(audio);
+    node.connect(this.speech);
+    const done = () => {
+      if (this.replaying?.audio !== audio) return;
+      this.replaying = undefined;
+      audio.pause();
+      node.disconnect();
+      URL.revokeObjectURL(url);
+    };
+    this.replaying = { audio, done };
+    audio.onended = () => { done(); this.onIdle?.(); };
+    try {
+      await audio.play();
+    } catch (error) {
+      done();
+      if ((error as Error).name !== "AbortError") throw error; // stopped before it began
+    }
+  }
+
   stop() {
+    this.replaying?.done();
     this.sources.forEach((source) => source.stop());
     this.sources.clear();
     this.nextStart = 0;
