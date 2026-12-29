@@ -252,3 +252,68 @@ describe("lessons and the spending cap", () => {
     expect((await home()).memory).toBe("");
   });
 });
+
+describe("typing, chat and free conversation", () => {
+  const answer = { reply: "Très bien ! Et vous ?", english: "Very well! And you?", corrections: [{ said: "un baguette", better: "une baguette", reason: "Feminine." }] };
+  async function student(cap = 25) {
+    const e = env();
+    const cookie = await signedIn();
+    const fetcher = vi.fn<typeof fetch>(async (url) => String(url).includes("auth_tokens")
+      ? Response.json({ name: "auth_tokens/abc" })
+      : Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 100 } }));
+    const send = (path: string, body: object) => handle(post(path, { ...TODAY, ...body }, cookie), e, fetcher);
+    const home = async () => (await handle(new Request(`${ORIGIN}/api/home?day=${TODAY.day}`, { headers: cookie }), e)).json() as Promise<Home>;
+    await send("/api/settings", { cap, goal: 4 });
+    return { send, home, fetcher };
+  }
+  const you = (text: string) => ({ who: "you", text });
+  const her = { who: "her", text: "Bonjour !" };
+
+  it("chats, adds up the cost, saves mistakes and counts the day", async () => {
+    const { send, home } = await student();
+    const first = await (await send("/api/chat", { messages: [] })).json() as { id: string; corrections: unknown[] };
+    expect(first.corrections).toEqual([]); // the student has not written anything yet
+    const messages = [her, you("Bonjour"), her, you("Merci"), her, you("un baguette")];
+    const second = await (await send("/api/chat", { id: first.id, messages })).json();
+    expect(second).toEqual({ id: first.id, ...answer });
+    const later = await send("/api/chat", { id: first.id, messages: [...messages, her, you("I am tired")] });
+    expect(await later.json()).toMatchObject({ corrections: [] }); // the model repeated an old correction
+    const after = await home();
+    expect(after.spent).toBeCloseTo(3 * (1000 * 1.5e-6 + 100 * 7.5e-6), 6);
+    expect(after.week.filter((d) => d.done)).toHaveLength(1);
+    expect(after.started).toBe(true); // the mistake is saved for review
+  });
+  it("refuses bad chats, and stops at the cap without calling Google", async () => {
+    const { send, fetcher } = await student(0);
+    for (const messages of [undefined, [her], [you("x".repeat(1001))], [{ who: "system", text: "hi" }]]) {
+      expect((await send("/api/chat", { messages })).status).toBe(400);
+    }
+    expect((await send("/api/chat", { messages: [] })).status).toBe(402);
+    expect(fetcher).not.toHaveBeenCalled();
+    for (const path of ["/api/chat", "/api/typing"]) expect((await handle(post(path), env())).status).toBe(401);
+  });
+  it("does not let a chat write to another lesson", async () => {
+    const { send } = await student();
+    const { lesson } = await (await send("/api/token", { kind: "full" })).json() as { lesson: string };
+    expect((await send("/api/chat", { id: lesson, messages: [you("Bonjour")] })).status).toBe(404);
+  });
+  it("counts typing towards the week, without changing the lesson plan", async () => {
+    const { send, home } = await student();
+    const before = await home();
+    expect((await send("/api/typing", { answers: 0 })).status).toBe(400);
+    expect((await send("/api/typing", { answers: 6 })).status).toBe(200);
+    const after = await home();
+    expect(after.week.filter((d) => d.done)).toHaveLength(1);
+    expect({ ...after, week: 0 }).toEqual({ ...before, week: 0 });
+  });
+  it("starts a free conversation on a chosen topic, and rejects unknown ones", async () => {
+    const { send, fetcher } = await student();
+    for (const topic of [99, "length", 1.5]) expect((await send("/api/token", { kind: "talk", topic })).status).toBe(400);
+    expect((await send("/api/token", { kind: "talk", topic: 5 })).status).toBe(200);
+    const sent = JSON.parse(fetcher.mock.calls.at(-1)![1]!.body as string);
+    const prompt = sent.bidiGenerateContentSetup.systemInstruction.parts[0].text;
+    expect(prompt).toContain("You are the waiter.");
+    expect(prompt).toContain("HOW YOU CORRECT");
+    expect(prompt).toContain("This is NOT a lesson");
+  });
+});

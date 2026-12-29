@@ -4,14 +4,14 @@ import { Player } from "./audio/player";
 import { CostMeter, median } from "./cost";
 import { LessonLog } from "./lesson";
 import { toWav } from "./audio/wav";
-import { showHome, showRecap, today, type Recap } from "./home";
+import type { Home } from "../worker/store";
+import { showHome, showRecap, type Recap } from "./home";
+import { setUpPractice } from "./practice";
+import { $, correctionCard, mocked, post, show, today } from "./ui";
 import { Pace, type Kind } from "./pace";
 import { cardFor, noteFor, type Heard } from "./listen";
 import { GeminiVoice, toBase64 } from "./voice/gemini";
 import type { Correction, VoiceProvider } from "./voice/types";
-
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const mocked = import.meta.env.DEV && new URLSearchParams(location.search).has("mock");
 
 interface Running {
   voice: VoiceProvider;
@@ -46,26 +46,16 @@ let dropOldReply = false; // the student interrupted, so ignore the rest of that
 
 const status = (text: string) => { $("status").textContent = text; };
 
-async function post(path: string, body: unknown) {
-  const response = await fetch(path, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw Object.assign(new Error(data.error ?? `Server error ${response.status}`), { status: response.status });
-  return data;
-}
-
-function show(view: "login" | "ready" | "session") {
-  for (const id of ["login", "ready", "session"]) $(id).hidden = id !== view;
-}
+let home: Home | undefined;
 
 async function refreshHome() {
-  if (mocked) return showHome((await import("./voice/mock")).MOCK_HOME);
+  if (mocked) return showHome((home = (await import("./voice/mock")).MOCK_HOME));
   const response = await fetch(`/api/home?day=${today()}`);
   const data = await response.json();
   if (response.status === 401) return show("login");
   if (!response.ok) throw new Error(data.error);
-  showHome(data);
+  home = data as Home;
+  showHome(home);
 }
 const showHomeError = (error: Error) => { $("error").textContent = `Could not load your progress. ${error.message ?? ""}`; };
 
@@ -127,21 +117,7 @@ async function showEnglish() {
 
 function addCard({ said, better, reason }: Correction) {
   running?.corrections.push({ said, better, reason });
-  const card = document.createElement("li");
-  for (const [label, text, french] of [["You said", said, true], ["Better", better, true], ["Why", reason, false]] as const) {
-    if (!text) continue;
-    const line = document.createElement("p");
-    const name = document.createElement("span");
-    const value = document.createElement("span");
-    name.textContent = `${label}: `;
-    name.className = "label";
-    value.textContent = text;
-    if (french) value.lang = "fr";
-    if (label === "Better") value.className = "better";
-    line.append(name, value);
-    card.append(line);
-  }
-  $("cards").prepend(card);
+  $("cards").prepend(correctionCard({ said, better, reason }));
   $("cards-heading").hidden = false;
 }
 
@@ -171,12 +147,13 @@ async function createVoice(kind: Kind): Promise<{ voice: VoiceProvider; lesson: 
   if (mocked) return { voice: new (await import("./voice/mock")).MockVoice(), lesson: "" };
   const { token, model, lesson } = await post("/api/token", {
     voice: $<HTMLSelectElement>("voice").value, accent: $<HTMLSelectElement>("accent").value, kind, day: today(),
+    topic: kind === "talk" && $<HTMLSelectElement>("topic").value ? Number($<HTMLSelectElement>("topic").value) : null,
   });
   return { voice: new GeminiVoice(token, model), lesson };
 }
 
 async function start(kind: Kind) {
-  const buttons = [$<HTMLButtonElement>("start"), $<HTMLButtonElement>("start-short")];
+  const buttons = ["start", "start-short", "start-talk"].map((id) => $<HTMLButtonElement>(id));
   buttons.forEach((button) => { button.disabled = true; });
   const pressedAt = performance.now();
   // Created inside the tap, because browsers block audio that starts without one.
@@ -428,6 +405,8 @@ $("login-form").addEventListener("submit", async (event) => {
 });
 $("start").addEventListener("click", () => void start("full"));
 $("start-short").addEventListener("click", () => void start("short"));
+$("start-talk").addEventListener("click", () => void start("talk"));
+setUpPractice(() => home, () => void refreshHome().catch(showHomeError));
 $("settings").addEventListener("submit", async (event) => {
   event.preventDefault();
   try {

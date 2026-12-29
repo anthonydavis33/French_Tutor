@@ -1,8 +1,8 @@
 import {
-  grade, isLearned, isMistake, makePlan, mistakePhrase, review, weekOf,
-  type Correction, type Kind, type Known, type LastLesson, type Plan, type Turn,
+  grade, isLearned, isMistake, makePlan, makeTalk, mistakePhrase, review, weekOf,
+  type Correction, type Kind, type Known, type LastLesson, type LessonKind, type Plan, type TalkPlan, type Turn,
 } from "./coach";
-import { PATH, PHRASES } from "./path";
+import { PATH, PHRASES, type Phrase } from "./path";
 
 /** The parts of Cloudflare's D1 that are used here. */
 export interface Statement {
@@ -17,7 +17,7 @@ export const DEFAULTS = { cap: 25, goal: 4, memory: "" };
 type Settings = typeof DEFAULTS;
 
 /** Set aside when a lesson starts, so one that crashes still counts towards the cap. USD. */
-export const RESERVE: Record<Kind, number> = { full: 0.9, short: 0.25 };
+export const RESERVE: Record<Kind, number> = { full: 0.9, short: 0.25, talk: 0.75 };
 /** Answers needed for a lesson to count towards the weekly goal. */
 const ANSWERS_TO_COUNT = 3;
 
@@ -34,6 +34,16 @@ interface PhraseRow { id: string; french: string; english: string; due: string; 
 interface LessonRow {
   id: string; day: string; kind: Kind; plan: string; reserved: number; cost: number; minutes: number;
   answers: number; turns: string; cards: string; result: string | null; finished: number;
+}
+
+/** Corrections worth reviewing that are not saved already. */
+function newMistakes(cards: Correction[], saved: Set<string>, day: string): Known[] {
+  const found = new Map<string, Known>();
+  for (const card of cards) {
+    const phrase = mistakePhrase(card);
+    if (phrase && !saved.has(phrase.id)) found.set(phrase.id, review(phrase, undefined, "repeated", day)!);
+  }
+  return [...found.values()];
 }
 
 export class Store {
@@ -72,18 +82,23 @@ export class Store {
 
   private async lastLesson(): Promise<LastLesson | null> {
     const row = await this.db.prepare(
-      "SELECT day, result FROM lessons WHERE finished = 1 AND answers > 0 ORDER BY started DESC LIMIT 1",
+      "SELECT day, result FROM lessons WHERE finished = 1 AND answers > 0 AND kind IN ('full', 'short') ORDER BY started DESC LIMIT 1",
     ).first<LessonRow>();
     return row?.result ? { day: row.day, ...JSON.parse(row.result) } : null;
   }
 
-  async plan(kind: Kind, day: string): Promise<Plan> {
+  async plan(kind: LessonKind, day: string): Promise<Plan> {
     return makePlan(await this.known(), await this.lastLesson(), kind, day);
   }
 
-  async start(plan: Plan, day: string, now = Date.now()): Promise<string> {
+  async talk(topic: number | null, day: string): Promise<TalkPlan> {
+    return makeTalk(await this.known(), topic, day);
+  }
+
+  async start(plan: Plan | TalkPlan, day: string, now = Date.now()): Promise<string> {
     const id = crypto.randomUUID();
-    const ids = [...plan.review, ...plan.fresh, ...plan.bonus].map((p) => p.id);
+    const phrases: Phrase[] = plan.kind === "talk" ? plan.review : [...plan.review, ...plan.fresh, ...plan.bonus];
+    const ids = phrases.map((p) => p.id);
     await this.db.prepare("INSERT INTO lessons (id, day, kind, plan, started, reserved) VALUES (?, ?, ?, ?, ?, ?)")
       .bind(id, day, plan.kind, JSON.stringify(ids), now, RESERVE[plan.kind]).run();
     return id;
@@ -127,22 +142,37 @@ export class Store {
       updates.push(next);
       if (isLearned(next) && !(old && isLearned(old)) && !isMistake(next)) result.learned.push(phrase.french);
     }
-    for (const card of JSON.parse(lesson.cards) as Correction[]) {
-      const phrase = mistakePhrase(card);
-      if (!phrase || before.has(phrase.id) || updates.some((u) => u.id === phrase.id)) continue;
-      updates.push(review(phrase, undefined, "repeated", lesson.day)!);
-    }
-
-    const upsert = `INSERT INTO phrases (id, french, english, due, card, recall_days, last_recall) VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (id) DO UPDATE SET due = excluded.due, card = excluded.card, recall_days = excluded.recall_days, last_recall = excluded.last_recall`;
+    updates.push(...newMistakes(JSON.parse(lesson.cards), new Set(before.keys()), lesson.day));
     await this.db.batch([
-      ...updates.map((k) => this.db.prepare(upsert)
-        .bind(k.id, k.french, k.english, k.due, JSON.stringify(k.card), k.recallDays, k.lastRecall)),
+      ...updates.map((k) => this.upsert(k)),
       // With nothing saved at all, the real cost is unknown, so keep what was set aside.
       this.db.prepare("UPDATE lessons SET result = ?, cost = CASE WHEN minutes = 0 AND cost = 0 THEN ? ELSE cost END WHERE id = ?")
         .bind(JSON.stringify(result), turns.length ? 0 : lesson.reserved, id),
     ]);
     return { ...result, turns, answers: lesson.answers, counted: lesson.answers >= ANSWERS_TO_COUNT };
+  }
+
+  private upsert(k: Known) {
+    return this.db.prepare(`INSERT INTO phrases (id, french, english, due, card, recall_days, last_recall) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET due = excluded.due, card = excluded.card, recall_days = excluded.recall_days, last_recall = excluded.last_recall`)
+      .bind(k.id, k.french, k.english, k.due, JSON.stringify(k.card), k.recallDays, k.lastRecall);
+  }
+
+  /** Typing counts towards the weekly goal and the spend, but not as saying a phrase. */
+  async practice(kind: "typing" | "chat", day: string, answers = 0, now = Date.now()): Promise<string> {
+    const id = crypto.randomUUID();
+    await this.db.prepare("INSERT INTO lessons (id, day, kind, plan, started, reserved, answers, finished) VALUES (?, ?, ?, '[]', ?, 0, ?, 1)")
+      .bind(id, day, kind, now, answers).run();
+    return id;
+  }
+  /** Saves one chat exchange. Returns false if there is no such chat. */
+  async saveChat(id: string, answers: number, cost: number, corrections: Correction[], day: string): Promise<boolean> {
+    const row = await this.db.prepare("UPDATE lessons SET answers = MAX(answers, ?), cost = cost + ? WHERE id = ? AND kind = 'chat' RETURNING id")
+      .bind(answers, cost, id).first();
+    if (!row) return false;
+    const mistakes = newMistakes(corrections, new Set((await this.known()).map((k) => k.id)), day);
+    if (mistakes.length) await this.db.batch(mistakes.map((k) => this.upsert(k)));
+    return true;
   }
 
   /** Lessons that never ended properly, such as after a crash. */

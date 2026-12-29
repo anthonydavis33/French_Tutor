@@ -2,8 +2,8 @@
 
 A personal app for practising spoken French with an AI teacher. The plan is in [docs/PLAN.md](docs/PLAN.md).
 
-**Status: milestone 3.** Camille coaches you along a path of 10 short units, starting with "Bonjour". She remembers
-what you know, brings phrases back just before you would forget them, and sets the pace from how you are doing.
+**Status: milestone 4.** Camille coaches you along a path of 20 short units, starting with "Bonjour". She remembers
+what you know, brings phrases back just before you would forget them, and sets the pace from how you are doing. You can also talk freely with her, chat by text and do typing exercises.
 
 ## Set up (Windows)
 
@@ -63,19 +63,29 @@ Open the `workers.dev` address it prints in Chrome on the phone.
 
 The units and phrases are in `worker/path.ts`. Add new phrases at the end of a unit, because progress is saved by position.
 
+### More practice
+
+- **Free conversation:** about 9 minutes of relaxed talk. Let Camille choose, or pick the scene of a unit you have reached.
+  Phrases you say correctly count, just as in a lesson.
+- **Chat by text:** write in French, English or a mix. Mistakes get a card, and come back in later lessons. It costs
+  roughly a tenth of a cent per message.
+- **Typing exercises:** free, with no AI. They use phrases you have already met. A missing accent is pointed out but
+  still counts as right.
+
+Typing and chat count towards the weekly goal after three answers. They never mark a phrase as learned, because that
+means saying it out loud.
+
 ### Your progress file
 
 Progress is saved in the `data` folder on this PC. Git ignores it, so **it is not backed up**. To back it up, stop the
 server and copy the folder. To start again from zero, stop the server and rename it.
 
-## Milestone 3 test (PC)
+## Milestone 4 test (PC)
 
-1. Do a first lesson. It should start with "Bonjour" and feel easy.
-2. Check the recap and the green day under **This week**.
-3. Come back tomorrow. She should ask for yesterday's phrases in English, without saying the French first.
-4. Forget one on purpose. She should help you, and it should come back the day after.
-5. Try **Just 2 minutes**.
-6. In **Settings**, set the cap to 0 and press Start. The lesson should be refused. Set it back to 25.
+1. **Typing exercises:** try a wrong answer, and one without its accents. Use the accent buttons.
+2. **Chat by text:** write "Je aime le musique". You should get two corrections. Then ask her something in English.
+3. **Free conversation:** pick a scene you know. It should feel like a chat, not a drill. Is it too hard?
+4. Do a normal lesson the next day, and check that old phrases and mistakes come back.
 
 ### How careful listening works
 
@@ -102,6 +112,7 @@ Google closes the session after 2 minutes of silence, and sessions last 15 minut
 - `worker/path.ts`, `worker/coach.ts`: the units, and how lessons are planned and graded
 - `worker/store.ts`: saved progress and spending
 - `src/home.ts`, `src/pace.ts`: the home screen, and lesson timing
+- `src/typing.ts`, `src/practice.ts`: typing exercises, and the typing and chat screens
 - `src/voice/`: the voice provider interface and its Gemini version
 - `src/audio/`: microphone and playback
 - `src/avatar.ts`, `public/avatars/`: the avatar, swappable through `avatar.json`

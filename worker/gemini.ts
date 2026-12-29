@@ -68,6 +68,8 @@ export async function mintToken(
 }
 
 export const TEXT_MODEL = "gemini-3.5-flash-lite";
+/** The small model wrote odd replies in the typed chat, so that uses a stronger one. */
+export const CHAT_MODEL = "gemini-3.6-flash";
 
 const TEXT_TASKS = {
   translate: `Translate what a French teacher just said into natural English. Keep parts that are already English
@@ -98,13 +100,13 @@ const LISTEN_SCHEMA = {
   propertyOrdering: ["said", "mistake", "better", "reason"],
 };
 
-async function askTextModel(apiKey: string, system: string, parts: object[], config: object, fetcher: typeof fetch) {
-  const response = await fetcher(`https://generativelanguage.googleapis.com/v1beta/models/${TEXT_MODEL}:generateContent`, {
+async function askTextModel(apiKey: string, system: string, contents: object[], config: object, fetcher: typeof fetch, model = TEXT_MODEL) {
+  const response = await fetcher(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: "POST",
     headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: "user", parts }],
+      contents,
       generationConfig: { maxOutputTokens: 1000, ...config },
     }),
   });
@@ -125,7 +127,35 @@ async function askTextModel(apiKey: string, system: string, parts: object[], con
 
 /** Small text jobs that do not need the live model. */
 export const runTextTask = (apiKey: string, task: TextTask, text: string, fetcher: typeof fetch = fetch) =>
-  askTextModel(apiKey, TEXT_TASKS[task], [{ text }], {}, fetcher);
+  askTextModel(apiKey, TEXT_TASKS[task], [{ role: "user", parts: [{ text }] }], {}, fetcher);
+
+export interface ChatMessage { who: "you" | "her"; text: string }
+export interface ChatReply { reply: string; english: string; corrections: { said: string; better: string; reason: string }[] }
+
+const text = { type: "STRING" };
+const CHAT_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    corrections: {
+      type: "ARRAY",
+      items: { type: "OBJECT", properties: { said: text, better: text, reason: text }, required: ["said", "better", "reason"] },
+    },
+    reply: text, english: text,
+  },
+  required: ["corrections", "reply", "english"],
+  propertyOrdering: ["corrections", "reply", "english"], // it finds the mistakes before it writes the reply
+};
+
+/** One typed reply. An empty conversation makes her write first. */
+export async function chat(apiKey: string, prompt: string, messages: ChatMessage[], fetcher: typeof fetch = fetch) {
+  const contents = [
+    { role: "user", parts: [{ text: "[app] The student opened the chat. Greet them and ask one easy question. No corrections." }] },
+    ...messages.map((m) => ({ role: m.who === "you" ? "user" : "model", parts: [{ text: m.text }] })),
+  ];
+  const config = { responseMimeType: "application/json", responseSchema: CHAT_SCHEMA, maxOutputTokens: 3000, thinkingConfig: { thinkingLevel: "low" } };
+  const { text: answer, ...usage } = await askTextModel(apiKey, prompt, contents, config, fetcher, CHAT_MODEL);
+  return { ...(JSON.parse(answer) as ChatReply), ...usage };
+}
 
 /**
  * A second listener. The live model tends to hear what it expects, and praises small slips such as "une café".
@@ -134,6 +164,6 @@ export const runTextTask = (apiKey: string, task: TextTask, text: string, fetche
 export async function checkSpeech(apiKey: string, wav: string, fetcher: typeof fetch = fetch) {
   const parts = [{ inlineData: { mimeType: "audio/wav", data: wav } }, { text: "Check this recording." }];
   const config = { responseMimeType: "application/json", responseSchema: LISTEN_SCHEMA };
-  const { text, ...usage } = await askTextModel(apiKey, LISTEN_TASK, parts, config, fetcher);
+  const { text, ...usage } = await askTextModel(apiKey, LISTEN_TASK, [{ role: "user", parts }], config, fetcher);
   return { ...(JSON.parse(text) as { said: string; mistake: boolean; better: string; reason: string }), ...usage };
 }

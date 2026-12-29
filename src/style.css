@@ -19,9 +19,9 @@ input:not([type="checkbox"]), select, button { font: inherit; padding: 0.6rem 0.
 #subtitles p { margin: 0.25rem 0; text-align: center; }
 #french { font-size: 1.2rem; }
 h2 { font-size: 1rem; margin-block: 1rem 0.5rem; }
-#cards { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.5rem; }
-#cards li { border: 1px solid light-dark(#cbd5e1, #475569); border-radius: 8px; padding: 0.6rem 0.8rem; }
-#cards p { margin: 0; }
+.cards { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.5rem; }
+.cards li { border: 1px solid light-dark(#cbd5e1, #475569); border-radius: 8px; padding: 0.6rem 0.8rem; }
+.cards p { margin: 0; }
 .label { color: light-dark(#475569, #94a3b8); }
 .better { font-weight: 600; font-size: 1.1rem; }
 .error { color: light-dark(#b91c1c, #fca5a5); }
@@ -41,3 +41,14 @@ pre { white-space: pre-wrap; }
 .learned { color: light-dark(#15803d, #86efac); }
 .learning { color: light-dark(#1d4ed8, #93c5fd); }
 #cap { width: 7rem; }
+.practice { display: grid; gap: 0.5rem; }
+.accents { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.accents button { min-width: 44px; padding: 0.4rem; }
+.prompt { font-size: 1.3rem; margin: 0.25rem 0; }
+#typing-result { min-height: 1.5em; margin: 0; }
+#chat-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
+#chat-log > li { max-width: 85%; border-radius: 12px; padding: 0.6rem 0.8rem; background: light-dark(#e2e8f0, #1e293b); }
+#chat-log > li.you { justify-self: end; background: light-dark(#dbeafe, #1e3a8a); }
+#chat-log p { margin: 0; }
+#chat-log button { margin-top: 0.4rem; font-size: 0.9rem; }
+#chat-log .cards { margin: 0.5rem 0 0; }

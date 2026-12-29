@@ -1,17 +1,8 @@
 import type { Home } from "../worker/store";
+import { canType } from "./practice";
+import { $, make, today } from "./ui";
 
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const make = (tag: string, text = "", className = "") => {
-  const element = document.createElement(tag);
-  element.textContent = text;
-  if (className) element.className = className;
-  return element;
-};
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-
-/** Local calendar day as YYYY-MM-DD. */
-export const today = (now = new Date()) =>
-  [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 
 export interface Recap { introduced: string[]; recalled: string[]; repeated: string[]; learned: string[]; counted: boolean }
 
@@ -42,6 +33,15 @@ export function showHome(home: Home) {
   }));
   $("week-text").textContent = weekText(home.week.filter((d) => d.done).length, home.goal);
 
+  $<HTMLButtonElement>("start-typing").disabled = !canType(home);
+  $("typing-hint").hidden = canType(home);
+  const topic = $<HTMLSelectElement>("topic");
+  const chosen = topic.value;
+  topic.replaceChildren(new Option("Camille chooses", ""), ...home.units.slice(0, home.unit + 1).map((u, i) => new Option(u.title, String(i))));
+  topic.value = chosen;
+  if (topic.selectedIndex < 0) topic.selectedIndex = 0;
+
+  $("path-title").textContent = `Your path: unit ${home.unit + 1} of ${home.units.length}`;
   $("path").replaceChildren(...home.units.map(({ title, phrases }, i) => {
     const learned = phrases.filter((p) => p.state === "learned").length;
     const item = make("li");

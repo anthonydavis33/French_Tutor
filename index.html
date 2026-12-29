@@ -32,8 +32,19 @@
         <ul id="week"></ul>
         <p id="week-text"></p>
 
-        <h2>Your path</h2>
-        <ol id="path"></ol>
+        <h2>More practice</h2>
+        <div class="practice">
+          <label>Talk about <select id="topic"></select></label>
+          <button id="start-talk">Free conversation</button>
+          <button id="start-chat">Chat by text</button>
+          <button id="start-typing">Typing exercises</button>
+        </div>
+        <p id="typing-hint" class="label">Typing exercises open after your first lesson.</p>
+
+        <details>
+          <summary id="path-title">Your path</summary>
+          <ol id="path"></ol>
+        </details>
 
         <details>
           <summary>Settings</summary>
@@ -80,8 +91,35 @@
           <p id="english" lang="en" hidden></p>
         </div>
         <h2 id="cards-heading" hidden>Corrections</h2>
-        <ul id="cards"></ul>
+        <ul id="cards" class="cards"></ul>
         <button id="end">End lesson</button>
+      </section>
+
+      <section id="typing" hidden>
+        <p id="typing-progress" class="label"></p>
+        <h1 id="typing-task"></h1>
+        <p id="typing-english" class="prompt"></p>
+        <p id="typing-gap" class="prompt" lang="fr"></p>
+        <form id="typing-form">
+          <input id="typing-answer" lang="fr" aria-label="Your answer" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+          <div id="typing-accents" class="accents"></div>
+          <p id="typing-result" role="status"></p>
+          <button id="typing-check" type="submit" class="primary">Check</button>
+        </form>
+        <button id="typing-end">Stop</button>
+      </section>
+
+      <section id="chat" hidden>
+        <h1>Chat with Camille</h1>
+        <p class="label">Write in French, English or a mix.</p>
+        <ol id="chat-log" aria-live="polite"></ol>
+        <p id="chat-status" role="status"></p>
+        <form id="chat-form">
+          <input id="chat-text" lang="fr" aria-label="Your message" maxlength="500" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+          <div id="chat-accents" class="accents"></div>
+          <button id="chat-send" type="submit" class="primary">Send</button>
+        </form>
+        <button id="chat-end">Back</button>
       </section>
 
       <details>

@@ -12,7 +12,9 @@ export interface Known extends Phrase {
 export interface Turn { you: string; her: string; said?: string; mistake?: boolean }
 export interface Correction { said: string; better: string; reason: string }
 export type Outcome = "recalled" | "repeated";
-export type Kind = "full" | "short";
+export type LessonKind = "full" | "short";
+/** Voice sessions. "talk" is free conversation. */
+export type Kind = LessonKind | "talk";
 
 export const DAYS_TO_LEARN = 2;
 export const isLearned = (phrase: Known) => phrase.recallDays >= DAYS_TO_LEARN;
@@ -84,7 +86,7 @@ export const isMistake = (phrase: Phrase) => phrase.id.startsWith("m:");
 
 export interface LastLesson { day: string; recalled: string[]; repeated: string[]; introduced: string[] }
 export interface Plan {
-  kind: Kind;
+  kind: LessonKind;
   unit: number; // index into PATH
   review: Phrase[];
   fresh: Phrase[];
@@ -96,7 +98,7 @@ export interface Plan {
 const UNIT_PASS = 0.8;
 
 /** Picks what today's lesson contains. */
-export function makePlan(known: Known[], last: LastLesson | null, kind: Kind, day: string): Plan {
+export function makePlan(known: Known[], last: LastLesson | null, kind: LessonKind, day: string): Plan {
   const byId = new Map(known.map((k) => [k.id, k]));
   // A unit is passed once most of its phrases have been recalled at least once. The next one opens then.
   const passed = (i: number) => {
@@ -127,6 +129,19 @@ export function makePlan(known: Known[], last: LastLesson | null, kind: Kind, da
   return {
     kind, unit, review, fresh, bonus: kind === "full" ? unseen.slice(count, count + 2) : [],
     learned: known.filter((k) => !isMistake(k) && isLearned(k)).length, lastDay: last?.day ?? "",
+  };
+}
+
+/** Free conversation: nothing new, but due phrases are worth steering towards. */
+export interface TalkPlan { kind: "talk"; topic: number | null; review: Phrase[]; familiar: Phrase[]; learned: number }
+
+export function makeTalk(known: Known[], topic: number | null, day: string): TalkPlan {
+  const phrases = known.filter((k) => !isMistake(k));
+  const byDue = [...known].sort((a, b) => a.due.localeCompare(b.due));
+  return {
+    kind: "talk", topic, learned: phrases.filter(isLearned).length,
+    review: byDue.filter((k) => k.due <= day).slice(0, 6),
+    familiar: [...phrases].sort((a, b) => b.recallDays - a.recallDays).slice(0, 60),
   };
 }
 

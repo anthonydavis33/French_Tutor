@@ -1,8 +1,9 @@
 import { createSessionCookie, hasSession, passphraseMatches } from "./auth";
-import { validDay, type Correction, type Turn } from "./coach";
-import { instructorPrompt } from "./prompt";
+import { isLearned, isMistake, validDay, type Correction, type Turn } from "./coach";
+import { PATH } from "./path";
+import { chatPrompt, instructorPrompt, talkPrompt } from "./prompt";
 import { RESERVE, Store, type Database } from "./store";
-import { ACCENTS, MODEL, VOICES, checkSpeech, isTextTask, mintToken, runTextTask, type Accent, type Voice } from "./gemini";
+import { ACCENTS, MODEL, VOICES, chat, checkSpeech, isTextTask, mintToken, runTextTask, type Accent, type ChatMessage, type Voice } from "./gemini";
 
 interface Limiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
@@ -23,6 +24,8 @@ const MAX_AUDIO = 1_000_000; // base64 characters, about 23 seconds
 const MAX_LESSON = 200_000; // characters of saved transcript
 /** gemini-3.5-flash-lite, USD per token */
 const textCost = (use: { inputTokens: number; outputTokens: number }) => use.inputTokens * 0.3e-6 + use.outputTokens * 2.5e-6;
+/** gemini-3.6-flash at its price from 2027-01-01, which is double the 2026 one */
+const chatCost = (use: { inputTokens: number; outputTokens: number }) => use.inputTokens * 1.5e-6 + use.outputTokens * 7.5e-6;
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
@@ -34,6 +37,18 @@ async function readBody(request: Request): Promise<Record<string, unknown>> {
 
 const amount = (value: unknown): value is number => typeof value === "number" && value >= 0 && value < 1000;
 const isText = (value: unknown): value is string => typeof value === "string" && value.length <= 5000;
+
+const CHAT_RESERVE = 0.03; // USD, more than one message costs
+const CHAT_MEMORY = 20; // messages she can see
+const isChat = (value: unknown): value is ChatMessage[] => Array.isArray(value) && value.length <= 200 &&
+  value.every((m) => m && (m.who === "you" || m.who === "her") && typeof m.text === "string" && m.text.length <= 1000) &&
+  (!value.length || value[value.length - 1].who === "you");
+
+/** Only corrections of words in the latest message, because the model sometimes repeats an old one. */
+const isAbout = (c: Correction, latest: string) => {
+  const flat = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return !!c.better && c.said !== c.better && !!flat(c.said) && flat(latest).includes(flat(c.said));
+};
 
 /** Checks what the browser sends about a lesson. */
 function parseLesson(body: Record<string, unknown>) {
@@ -96,20 +111,21 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
   if (url.pathname === "/api/token") {
     if (!(await hasSession(request, env.APP_PASSPHRASE))) return json({ error: "Sign in first." }, 401);
     if (!env.GEMINI_API_KEY) return json({ error: "GEMINI_API_KEY is not set on the server." }, 500);
-    const { voice = "Kore", accent = "fr-FR", kind = "full", day } = await readBody(request);
+    const { voice = "Kore", accent = "fr-FR", kind = "full", day, topic = null } = await readBody(request);
     if (!VOICES.includes(voice as Voice) || !ACCENTS.includes(accent as Accent)) {
       return json({ error: "Unknown voice or accent." }, 400);
     }
-    if (kind !== "full" && kind !== "short") return json({ error: "Unknown lesson type." }, 400);
+    if ((kind !== "full" && kind !== "short" && kind !== "talk") || (topic !== null && !(Number.isInteger(topic) && PATH[topic as number]))) return json({ error: "Unknown lesson type." }, 400);
     if (!validDay(day)) return json({ error: "Check your device's date." }, 400);
     if (!(await env.TOKEN_LIMIT.limit({ key: "owner" })).success) {
       return json({ error: "Too many sessions started. Wait a minute." }, 429);
     }
     const store = await Store.open(env.DB);
     await store.finishLeftovers();
-    const [settings, spent, plan] = await Promise.all([store.settings(), store.spent(day), store.plan(kind, day)]);
+    const [settings, spent, plan] = await Promise.all([store.settings(), store.spent(day),
+      kind === "talk" ? store.talk(topic as number | null, day) : store.plan(kind, day)]);
     if (spent + RESERVE[kind] > settings.cap) {
-      const shortFits = kind === "full" && spent + RESERVE.short <= settings.cap;
+      const shortFits = kind !== "short" && spent + RESERVE.short <= settings.cap;
       return json({
         error: `This month's spending is $${spent.toFixed(2)} of your $${settings.cap.toFixed(2)} cap, so a new lesson could go over it. ` +
           (shortFits ? "A 2-minute lesson still fits." : "It resets on the 1st, or you can change the cap in Settings."),
@@ -118,7 +134,8 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
     const lesson = await store.start(plan, day); // counts towards the cap from here on
     try {
       const token = await mintToken(
-        env.GEMINI_API_KEY, voice as Voice, accent as Accent, instructorPrompt(plan, settings.memory), fetcher);
+        env.GEMINI_API_KEY, voice as Voice, accent as Accent,
+        plan.kind === "talk" ? talkPrompt(plan, settings.memory) : instructorPrompt(plan, settings.memory), fetcher);
       return json({ token, model: MODEL, lesson });
     } catch (error) {
       await store.discard(lesson);
@@ -143,6 +160,45 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
     const { turns, ...recap } = result;
     if (recap.counted) await remember(store, lesson.id, turns, env, fetcher);
     return json(recap);
+  }
+
+  if (url.pathname === "/api/typing") {
+    if (!(await hasSession(request, env.APP_PASSPHRASE))) return json({ error: "Sign in first." }, 401);
+    const { day, answers } = await readBody(request);
+    if (!validDay(day) || !Number.isInteger(answers) || !((answers as number) > 0 && (answers as number) <= 50)) {
+      return json({ error: "That practice could not be saved." }, 400);
+    }
+    await (await Store.open(env.DB)).practice("typing", day, answers as number);
+    return json({});
+  }
+
+  if (url.pathname === "/api/chat") {
+    if (!(await hasSession(request, env.APP_PASSPHRASE))) return json({ error: "Sign in first." }, 401);
+    if (!env.GEMINI_API_KEY) return json({ error: "GEMINI_API_KEY is not set on the server." }, 500);
+    const { day, id, messages } = await readBody(request);
+    if (!validDay(day) || (id !== undefined && typeof id !== "string") || !isChat(messages)) {
+      return json({ error: "That message could not be read. Is it too long?" }, 400);
+    }
+    if (!(await env.TEXT_LIMIT.limit({ key: "owner" })).success) return json({ error: "Too many messages. Wait a minute." }, 429);
+    const store = await Store.open(env.DB);
+    const [settings, spent, known] = await Promise.all([store.settings(), store.spent(day), store.known()]);
+    if (spent + CHAT_RESERVE > settings.cap) {
+      return json({ error: `You have reached your $${settings.cap.toFixed(2)} cap for this month. You can change it in Settings.` }, 402);
+    }
+    try {
+      const phrases = known.filter((k) => !isMistake(k));
+      const prompt = chatPrompt(phrases, phrases.filter(isLearned).length, settings.memory);
+      const answer = await chat(env.GEMINI_API_KEY, prompt, messages.slice(-CHAT_MEMORY), fetcher);
+      // Nothing can be wrong with the student's French before they have written anything.
+      const corrections = messages.length ? answer.corrections.filter((c) => isAbout(c, messages[messages.length - 1].text)).slice(0, 2) : [];
+      const lesson = id ?? await store.practice("chat", day);
+      const answers = messages.filter((m) => m.who === "you").length;
+      if (!(await store.saveChat(lesson, answers, chatCost(answer), corrections, day))) return json({ error: "That chat was not found." }, 404);
+      return json({ id: lesson, reply: answer.reply, english: answer.english, corrections });
+    } catch (error) {
+      console.error(error);
+      return json({ error: "Camille could not answer. Try again." }, 502);
+    }
   }
 
   if (url.pathname === "/api/settings") {
