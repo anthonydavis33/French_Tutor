@@ -7,7 +7,7 @@ Checked against official docs on 2026-12-28. Nothing here has been built or meas
 ```
 Browser (PC or Android PWA)                     Cloudflare Worker (free plan)
   UI, push-to-talk, subtitles, cards  -- login --> /api/login     sets a session cookie
-  TalkingHead + HeadAudio (avatar)    -- cookie -> /api/token     cap check, then mints a Gemini token
+  TalkingHead + own lip-sync (avatar) -- cookie -> /api/token     cap check, then mints a Gemini token
   VoiceProvider interface             -- cookie -> /api/progress  words, mistakes, sessions, spend
         |                                                 |
         | WebSocket, short-lived token                    +-- D1 database (SQLite)
@@ -28,7 +28,8 @@ token, so the browser cannot change it.
 | Session summaries | `gemini-3.5-flash-lite` | $0.30 in / $2.50 out per 1M tokens; well under a cent per session |
 | Frontend | TypeScript + Vite, no UI framework | Few screens, and the 3D canvas does most of the work |
 | PWA | `vite-plugin-pwa` | Generates the install manifest and the offline cache |
-| Avatar | TalkingHead 1.8.2 (three.js) + HeadAudio 1.1.0 | Both MIT and active this month |
+| Avatar | TalkingHead 1.8.2 (three.js) + own lip-sync in `src/lips/` | TalkingHead is MIT. The lip-sync matches her transcript to her voice, because HeadAudio was trained only on English |
+| Movement | Own rules in `src/motion.ts`, `src/hands.ts` and `src/arms.ts` | Nods, brows, blinks, glances and hand gestures follow her words and phrases. The library moves the head and eyes at random, so only its breathing is used |
 | Spaced repetition | `ts-fsrs` | MIT implementation of FSRS, so we do not write our own scheduler |
 | Tests | Vitest | Scheduling, cost tracking, token endpoint |
 
@@ -74,7 +75,7 @@ live. Review and recap can run partly without the live model, which lowers it. M
 | Risk | Plan |
 | --- | --- |
 | **She may accept bad French.** Speech models tend to hear what you meant, and transcripts can tidy up your mistakes | Milestone 1 test: say 10 deliberate mistakes and count how many she catches. Cards use her judgement, not just the transcript |
-| **French lip-sync may look off.** HeadAudio's model was trained only on English voices, and its author says accuracy is limited | Judge it on French in milestone 1, especially "tu", "deux" and "bon". Fallbacks: tune the mouth shapes, or use TalkingHead's text-driven French module |
+| **French lip-sync may look off.** The first version guessed sounds with a model trained only on English | Replaced: her words are turned into French or English sounds, then lined up with her voice before it is heard. If no transcript arrives, the mouth follows her volume |
 | **Slow, simple French may drift** back to normal speed | Prompt first, then voice choice. Slow replay always works |
 | **Accent in a mixed-language voice.** Leaving the language unset defaults to US English conditioning | Compare `fr-FR` with unset, listening to both her French and her English |
 | **Phone performance** | Target 30 fps, compressed GLB, audio-only fallback |
@@ -109,7 +110,7 @@ phone can be tested. No lessons, saved progress or styling. The report will cove
 ## Sources
 
 - Gemini: [Live overview](https://ai.google.dev/gemini-api/docs/live-api), [pricing](https://ai.google.dev/gemini-api/docs/pricing), [billing per turn](https://ai.google.dev/gemini-api/docs/live-api/best-practices), [caching](https://ai.google.dev/gemini-api/docs/caching), [tokens](https://ai.google.dev/gemini-api/docs/live-api/ephemeral-tokens), [push-to-talk limits](https://ai.google.dev/gemini-api/docs/live-api/live-interactions), [spend caps](https://ai.google.dev/gemini-api/docs/billing), [terms](https://ai.google.dev/gemini-api/terms)
-- Avatar: [TalkingHead](https://github.com/met4citizen/TalkingHead), [HeadAudio](https://github.com/met4citizen/HeadAudio)
+- Avatar: [TalkingHead](https://github.com/met4citizen/TalkingHead)
 - Epic: [MetaHuman license FAQ](https://www.metahuman.com/license), [EULA](https://www.unrealengine.com/eula/unrealengine), [EULA change log](https://www.unrealengine.com/eula-change-log/unreal)
 - Cloudflare: [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/), [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/), [limits](https://developers.cloudflare.com/workers/platform/limits/), [Access sessions](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/)
 

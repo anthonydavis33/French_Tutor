@@ -61,6 +61,14 @@ python 5.7/native-glb/tools/bootstrap_character.py --asset /Game/Camille
 The Blender line repairs her clothes. Unreal's GLB export loses most of their bone weights, which tears them as soon as she moves,
 but its FBX export keeps them.
 
+Unreal's GLB export only keeps blurry copies of her skin, without freckles or pores. Save the originals and put them beside the GLB:
+
+```powershell
+Copy-Item C:\path\to\French_Tutor\tools\avatar\export_textures.py C:\tmp\mh\
+& "C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" C:\path\to\Camille.uproject -run=pythonscript -script=C:/tmp/mh/export_textures.py -AllowCommandletRendering -unattended
+Copy-Item -Recurse -Force C:\tmp\mh\skin 5.7\native-glb\characters\camille\03-glb\
+```
+
 The result is `5.7/native-glb/characters/camille/03-glb/camille.glb`. Skip their stage 04, which only builds a demo page.
 The scripts use `C:\tmp\mh` as a work folder and empty `C:\tmp\mh\out` on each run.
 
@@ -71,13 +79,13 @@ npm run avatar -- convert C:\path\to\camille.glb public/avatars/camille.local.gl
 ```
 
 This rebuilds the skeleton with the names and bone axes the app animates, builds the 15 speech shapes from the ARKit
-ones, attaches loose hair to the head, gives hair, brows and lashes their transparency back, fixes size and direction, and compresses the file. It then checks the result.
-Convert the file where the scripts left it, because the hair needs the files beside it. Add `1024` at the end for smaller textures.
+ones, attaches loose hair to the head, gives hair, brows and lashes their transparency back, restores the original skin, fixes size and direction, and compresses the file. It then checks the result.
+Convert the file where the scripts left it, because the hair and skin need the files beside it. Add `1024` at the end for smaller textures.
 
 Put this in `public/avatars/avatar.local.json`, after keeping a copy of the old one:
 
 ```json
-{ "url": "/avatars/camille.local.glb", "body": "F", "avatarMood": "happy", "baseline": { "headRotateX": -0.07 } }
+{ "url": "/avatars/camille.local.glb", "body": "F", "avatarMood": "happy", "baseline": { "headRotateX": 0 } }
 ```
 
 Reload the app. Files named `.local.` stay out of Git. Do not add a `retarget` section: the converter has already done that job.
@@ -89,7 +97,7 @@ To check any avatar without changing it, run `npm run avatar -- check <file.glb>
 - Skin, eyes and hair use simpler web materials, so expect a good game character rather than Unreal's close-up quality.
 - Fine wrinkles and lip corrections are lost, and `tongueOut` is missing.
 - Hair is made of flat cards with hard edges, so fine strands look slightly jagged up close.
-- MetaHuman lips part when they roll in, so the converter uses its own mix for P/B/M, F/V and OU on MetaHumans.
+- MetaHuman lips part when they roll in, so the converter uses its own speech shapes on MetaHumans.
 
 ## Any other avatar
 

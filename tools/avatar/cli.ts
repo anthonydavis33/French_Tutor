@@ -8,7 +8,7 @@ import { MeshoptDecoder, MeshoptEncoder } from "meshoptimizer";
 import sharp from "sharp";
 import { check } from "./check.ts";
 import { convert } from "./convert.ts";
-import { restoreHair } from "./metahuman.ts";
+import { fixNormals, ORIGINAL, restoreHair, restoreSkin } from "./metahuman.ts";
 import type { Rig } from "./rig.ts";
 
 export async function createIO() {
@@ -42,13 +42,15 @@ async function main() {
   if (![512, 1024, 2048, 4096].includes(size)) throw new Error("The texture size must be 512, 1024, 2048 or 4096.");
   const io = await createIO();
   const document = await io.read(input);
-  const notes = [...await restoreHair(document, input), ...convert(document, referenceRig())];
+  await fixNormals(document, input);
+  const notes = [...await restoreHair(document, input), ...await restoreSkin(document, input), ...convert(document, referenceRig())];
   notes.forEach((note) => console.log(`  ${note}`));
   // Draco can be read but not written here, and meshopt replaces it anyway.
   document.getRoot().listExtensionsUsed().find((extension) => extension.extensionName === "KHR_draco_mesh_compression")?.dispose();
+  document.getRoot().listTextures().forEach((texture, i) => texture.getName() || texture.setName(`Texture ${i}`)); // the pattern needs names
   await document.transform(
     prune({ keepAttributes: false, keepLeaves: true }), dedup(),
-    textureCompress({ encoder: sharp, targetFormat: "webp", resize: [size, size] }),
+    textureCompress({ encoder: sharp, targetFormat: "webp", resize: [size, size], quality: 92, pattern: new RegExp(`^(?!${ORIGINAL}).`) }),
     meshopt({ encoder: MeshoptEncoder, level: "medium" }),
   );
   await io.write(output, document);

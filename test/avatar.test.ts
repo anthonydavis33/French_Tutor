@@ -8,7 +8,7 @@ import { check } from "../tools/avatar/check.ts";
 import { referenceRig } from "../tools/avatar/cli.ts";
 import { convert, readRig } from "../tools/avatar/convert.ts";
 import { invert, multiply, position, type Mat4 } from "../tools/avatar/math.ts";
-import { restoreHair } from "../tools/avatar/metahuman.ts";
+import { restoreHair, restoreSkin } from "../tools/avatar/metahuman.ts";
 import { ARKIT, BONES, helperBone, shapeName, targetBone, VISEMES } from "../tools/avatar/rig.ts";
 
 const rig = referenceRig();
@@ -31,7 +31,7 @@ const HAIR = [[0, 1.75, 0], [0.05, 1.75, 0], [0, 1.8, 0]].flat();
 const FLOOR = [[0, 0, 0], [0.1, 0, 0], [0, 0, 0.1]].flat();
 
 /** A tiny MetaHuman-like export: Unreal names, centimetres, facing +X, a separate face skeleton and loose hair. */
-function metahuman(shapes = ARKIT.filter((name) => name !== "tongueOut")) {
+function metahuman(shapes = ARKIT.filter((name) => name !== "tongueOut"), jawBone = "FACIAL_C_Jaw") {
   const document = new Document();
   const buffer = document.createBuffer();
   const place: Mat4 = [0, 0, -100, 0, 0, 100, 0, 0, 100, 0, 0, 0, 0, 0, 0, 1];
@@ -71,7 +71,7 @@ function metahuman(shapes = ARKIT.filter((name) => name !== "tongueOut")) {
   const body = skeleton(bodyBones);
   mesh("Hand", HAND, body, bodyBones.indexOf("LeftHand"));
   mesh("Shoes", FLOOR, body, bodyBones.indexOf("LeftFoot"));
-  const face = mesh("Face", FACE, skeleton(["Spine2", "Neck", "Head", "LeftEye", "RightEye"], "FACIAL_C_Jaw"), 3);
+  const face = mesh("Face", FACE, skeleton(["Spine2", "Neck", "Head", "LeftEye", "RightEye"], jawBone), 3);
   shapes.forEach((name) => face.primitive.addTarget(document.createPrimitiveTarget(name)
     .setAttribute("POSITION", vec3(name === "jawOpen" ? [0, -0.02, 0, 0, 0, 0, 0, 0, 0] : [0, 0, 0.01, 0, 0, 0, 0, 0, 0]))));
   face.node.getMesh()!.setExtras({ targetNames: shapes });
@@ -126,7 +126,7 @@ describe("avatar converter", () => {
     expect(notes).toContain('"Hair" was not attached to a bone');
     const names = document.getRoot().listNodes().find((node) => node.getName() === "Face")!.getMesh()!.getExtras().targetNames as string[];
     const target = primitiveOf(document, "Face").listTargets()[names.indexOf("viseme_aa")];
-    close(target.getAttribute("POSITION")!.getArray()!, [0, -0.012, 0]); // 0.6 of jawOpen
+    close(target.getAttribute("POSITION")!.getArray()!, [0, -0.013, 0.002]); // 0.65 of jawOpen and 0.1 of each mouthLowerDown
     expect(names).toEqual(expect.arrayContaining([...ARKIT, ...Object.keys(VISEMES)]));
   });
 
@@ -139,8 +139,24 @@ describe("avatar converter", () => {
       const at = (mesh.getExtras().targetNames as string[]).indexOf("viseme_U");
       return mesh.listPrimitives()[0].listTargets()[at].getAttribute("POSITION")!.getArray()![1];
     };
-    expect(jawInU(true)).toBeCloseTo(-0.0016, 5); // 0.08 of jawOpen
+    expect(jawInU(true)).toBeCloseTo(-0.0024, 5); // 0.12 of jawOpen
     expect(jawInU(false)).toBeCloseTo(0, 5);
+  });
+
+  it("lowers the tongue with the jaw and shades only the mouth", () => {
+    const jawDrop = (document: Document) => {
+      convert(document, rig);
+      const mesh = document.getRoot().listNodes().find((node) => node.getName() === "Face")!.getMesh()!;
+      const at = (mesh.getExtras().targetNames as string[]).indexOf("jawOpen");
+      const face = mesh.listPrimitives()[0];
+      return { drop: face.listTargets()[at].getAttribute("POSITION")!.getArray()![1], shaded: !!face.getAttribute("COLOR_0") };
+    };
+    const skin = jawDrop(metahuman());
+    expect(skin.drop).toBeCloseTo(-0.02, 5);
+    expect(skin.shaded).toBe(false);
+    const tongue = jawDrop(metahuman(undefined, "FACIAL_C_Tongue1"));
+    expect(tongue.drop).toBeCloseTo(-0.032, 5);
+    expect(tongue.shaded).toBe(true);
   });
 
   it("drops pieces that are fully transparent", () => {
@@ -168,6 +184,27 @@ describe("avatar converter", () => {
       expect(await restoreHair(document, join(folder, "textures/other.glb"))).toEqual([]);
     } finally { rmSync(folder, { recursive: true }); }
   });
+
+  it("uses the original skin when it is beside the file", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "avatar-"));
+    try {
+      const document = new Document();
+      const material = document.createMaterial("MI_Face_Skin_Baked");
+      expect((await restoreSkin(document, join(folder, "camille.glb"))).join()).toContain("No skin folder");
+      mkdirSync(join(folder, "skin"));
+      const flat = (r: number, g: number, b: number) => sharp({ create: { width: 8, height: 8, channels: 3, background: { r, g, b } } }).png();
+      material.setMetallicRoughnessTexture(document.createTexture().setImage(new Uint8Array(await flat(250, 10, 0).toBuffer())));
+      for (const [map, r, g, b] of [["BC", 200, 120, 100], ["N", 128, 60, 250], ["SRMF", 90, 170, 0]] as const) {
+        await flat(r, g, b).toFile(join(folder, `skin/T_Head_${map}_VT.png`));
+      }
+      expect(await restoreSkin(document, join(folder, "camille.glb"))).toEqual(["Restored Unreal's original skin detail on her face."]);
+      const pixel = async (image: Uint8Array | null) => [...(await sharp(image!).removeAlpha().raw().toBuffer()).subarray(0, 3)];
+      const near = (actual: number[], expected: number[]) => expected.forEach((n, i) => expect(Math.abs(actual[i] - n)).toBeLessThan(4));
+      near(await pixel(material.getBaseColorTexture()!.getImage()), [200, 120, 100]);
+      near(await pixel(material.getNormalTexture()!.getImage()), [128, 195, 250]); // green turned around
+      near(await pixel(material.getMetallicRoughnessTexture()!.getImage()), [250, 170, 0]); // new roughness, old occlusion
+    } finally { rmSync(folder, { recursive: true }); }
+  }, 30000);
 
   it("merges a bone without a known parent into the nearest bone, not the hips", () => {
     const document = metahuman();

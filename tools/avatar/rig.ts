@@ -89,14 +89,25 @@ export const VISEMES: Record<string, Record<string, number>> = {
 };
 
 /**
- * MetaHuman lips part when they roll in, so the mixes above show her teeth where the lips should meet. These were chosen by eye:
- * lips shut for P, B and M; the lower lip under the upper teeth for F and V; rounded for OU.
+ * The mixes above show too much teeth on a MetaHuman, whose lips part when they roll in. These were chosen by eye:
+ * lips shut for P, B and M; the lower lip under the upper teeth for F and V; clearly rounded for O, OU, CH and J.
  */
 export const METAHUMAN_VISEMES: typeof VISEMES = {
-  ...VISEMES,
+  viseme_sil: {},
+  viseme_aa: mix({ jawOpen: 0.65, mouthLowerDownX: 0.1 }),
+  viseme_E: mix({ jawOpen: 0.35, mouthStretchX: 0.25, mouthSmileX: 0.1 }),
+  viseme_I: mix({ jawOpen: 0.15, mouthStretchX: 0.35, mouthSmileX: 0.2 }),
+  viseme_O: mix({ jawOpen: 0.4, mouthFunnel: 0.35, mouthPucker: 0.45 }),
+  viseme_U: mix({ jawOpen: 0.12, mouthPucker: 0.9 }),
   viseme_PP: mix({ mouthRollLower: 0.4, mouthRollUpper: 0.4, mouthShrugLower: 0.5 }),
   viseme_FF: mix({ mouthRollLower: 0.7, mouthUpperUpX: 0.15 }),
-  viseme_U: mix({ mouthPucker: 0.9, jawOpen: 0.08 }),
+  viseme_DD: mix({ jawOpen: 0.2, mouthLowerDownX: 0.1 }),
+  viseme_SS: mix({ jawOpen: 0.08, mouthStretchX: 0.3, mouthLowerDownX: 0.1 }),
+  viseme_TH: mix({ jawOpen: 0.22, mouthLowerDownX: 0.1 }),
+  viseme_CH: mix({ jawOpen: 0.12, mouthFunnel: 0.35, mouthPucker: 0.4 }),
+  viseme_RR: mix({ jawOpen: 0.25, mouthPucker: 0.25 }),
+  viseme_kk: mix({ jawOpen: 0.3, mouthStretchX: 0.1 }),
+  viseme_nn: mix({ jawOpen: 0.2, mouthStretchX: 0.1 }),
 };
 
 const SHAPES = new Map([...ARKIT, ...Object.keys(VISEMES), "mouthOpen", "mouthSmile", "eyesClosed", "eyesLookUp", "eyesLookDown"]

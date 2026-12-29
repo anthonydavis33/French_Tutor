@@ -14,6 +14,7 @@ input:not([type="checkbox"]), select, button { font: inherit; padding: 0.6rem 0.
 #talk { touch-action: none; user-select: none; -webkit-user-select: none; }
 #talk.held { background: #b91c1c; }
 #avatar { height: 45vh; }
+@media (min-width: 40rem) { #avatar { height: 60vh; } }
 #status { min-height: 1.5em; text-align: center; }
 .listen { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-block: 0.75rem; }
 #subtitles p { margin: 0.25rem 0; text-align: center; }

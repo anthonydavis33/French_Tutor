@@ -6,6 +6,7 @@ import {
 import { ARKIT, BONES, helperBone, LIMB, METAHUMAN_VISEMES, PARENT, shapeName, targetBone, VISEMES, type Rig } from "./rig.ts";
 
 const MIN_MOVE = 1e-5; // metres. Face shapes that move nothing further than this are dropped.
+const TONGUE_DROP: Vec3 = [0, -0.012, -0.006]; // metres when the jaw is fully open
 
 type Floats = Float32Array<ArrayBuffer>;
 
@@ -17,7 +18,7 @@ function read(accessor: Accessor): Floats {
   return out;
 }
 
-interface Part { node: Node; primitive: Primitive; names: string[]; vertices: Mat4[]; joints: Uint16Array<ArrayBuffer>; weights: Floats }
+interface Part { node: Node; primitive: Primitive; names: string[]; vertices: Mat4[]; joints: Uint16Array<ArrayBuffer>; weights: Floats; tongue?: Floats }
 
 /**
  * Rebuilds an avatar on the one skeleton that TalkingHead can animate. It accepts Mixamo or Unreal bone names, several
@@ -99,6 +100,8 @@ export function convert(document: Document, reference: Rig): string[] {
       const sets = [0, 1, 2, 3].filter((n) => primitive.getAttribute(`JOINTS_${n}`) && primitive.getAttribute(`WEIGHTS_${n}`))
         .map((n) => [read(primitive.getAttribute(`JOINTS_${n}`)!), read(primitive.getAttribute(`WEIGHTS_${n}`)!)]);
       const loose = !jointMatrices || !sets.length;
+      const isTongue = skin?.listJoints().map((joint) => /^FACIAL_.*Tongue/.test(joint.getName())) ?? [];
+      const tongue = isTongue.includes(true) ? new Float32Array(count) : undefined;
       let looseBone = "";
       if (loose) {
         looseBone = owner(node) ?? "Head";
@@ -112,6 +115,7 @@ export function convert(document: Document, reference: Rig): string[] {
           for (const [j, w] of sets) for (let k = v * 4; k < v * 4 + 4; k++) {
             if (!w[k]) continue;
             total += w[k];
+            if (tongue && isTongue[j[k]]) tongue[v] += w[k];
             const bone = jointBones![j[k]];
             byBone.set(bone, (byBone.get(bone) ?? 0) + w[k]);
             for (let n = 0; n < 16; n++) matrix[n] += w[k] * jointMatrices![j[k]][n];
@@ -129,7 +133,7 @@ export function convert(document: Document, reference: Rig): string[] {
         positions.set(p, v * 3);
         floor = Math.min(floor, p[1]);
       }
-      parts.push({ node, primitive, names: targetNames, vertices, joints: outJoints, weights: outWeights });
+      parts.push({ node, primitive, names: targetNames, vertices, joints: outJoints, weights: outWeights, tongue: tongue?.some((n) => n > 0.5) ? tongue : undefined });
       primitive.setAttribute("POSITION", document.createAccessor().setType("VEC3").setArray(positions).setBuffer(root.listBuffers()[0]));
     }
   }
@@ -188,7 +192,7 @@ export function convert(document: Document, reference: Rig): string[] {
   const made: { node: Node; count: number; names: string[]; set: (names: string[]) => void }[] = [];
 
   for (const [node, group] of byNode) {
-    const shapesOf = group.map(({ primitive, names, vertices, joints: j, weights: w }) => {
+    const shapesOf = group.map(({ primitive, names, vertices, tongue, joints: j, weights: w }) => {
       const positions = primitive.getAttribute("POSITION")!.getArray() as Floats;
       for (let i = 0; i < positions.length; i += 3) for (let k = 0; k < 3; k++) positions[i + k] += shift[k];
       const turn = (from: Accessor, unit: boolean) => {
@@ -211,10 +215,21 @@ export function convert(document: Document, reference: Rig): string[] {
         shapes.set(name, { move: turn(move, false), tilt: tilt ? turn(tilt, false).map((n) => n / unit) : undefined });
       });
       if (normal) primitive.setAttribute("NORMAL", accessor(turn(normal, true), "VEC3"));
+      if (tongue) primitive.setAttribute("COLOR_0", accessor(mouthShade(read(primitive.getAttribute("POSITION")!)), "VEC3"));
       primitive.setAttribute("TANGENT", null); // three.js works these out by itself
       for (const n of [1, 2, 3]) primitive.setAttribute(`JOINTS_${n}`, null).setAttribute(`WEIGHTS_${n}`, null);
       primitive.setAttribute("JOINTS_0", accessor(j, "VEC4")).setAttribute("WEIGHTS_0", accessor(w, "VEC4"));
       for (const target of primitive.listTargets()) primitive.removeTarget(target);
+
+      const indices = primitive.getIndices()?.getArray();
+      if (normal && indices) {
+        const rest = { positions, normals: read(primitive.getAttribute("NORMAL")!), indices };
+        for (const [name, shape] of shapes) if (/^eyeBlink/.test(name) && shape.tilt) shape.tilt = freshTilt(rest, shape.move, shape.tilt);
+      }
+
+      // A MetaHuman's tongue stays high and fills the open mouth, so let it sink with the jaw.
+      const jaw = shapes.get("jawOpen");
+      if (tongue && jaw) tongue.forEach((amount, v) => TONGUE_DROP.forEach((n, axis) => { jaw.move[v * 3 + axis] += n * amount; }));
 
       for (const [viseme, recipe] of Object.entries(visemes)) {
         const used = Object.entries(recipe).filter(([name]) => shapes.has(name));
@@ -273,6 +288,42 @@ export function convert(document: Document, reference: Rig): string[] {
   root.setDefaultScene(scene);
   scene.addChild(armature);
   return notes;
+}
+
+/**
+ * Works out which way the skin faces once a shape has moved it. The open eyelid is folded, and exports keep the direction of
+ * some of that fold in the closed lid, which shows as a bright broken line. Skin that hardly moves keeps its own values.
+ */
+export function freshTilt(rest: { positions: ArrayLike<number>; normals: ArrayLike<number>; indices: ArrayLike<number> }, move: Floats, old: Floats): Floats {
+  const { positions, normals, indices } = rest;
+  // Vertices are split along texture seams, so add up the triangles by place.
+  const places = new Map<string, number>();
+  const place = Array.from({ length: positions.length / 3 }, (_, v) => {
+    const key = [0, 1, 2].map((k) => Math.round(positions[v * 3 + k] * 1e6)).join();
+    return places.get(key) ?? (places.set(key, v), v);
+  });
+  const sums = new Float64Array(positions.length);
+  const corner = (v: number): Vec3 => [0, 1, 2].map((k) => positions[v * 3 + k] + move[v * 3 + k]) as Vec3;
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a, b, c] = [corner(indices[i]), corner(indices[i + 1]), corner(indices[i + 2])];
+    const [u, w] = [sub(b, a), sub(c, a)];
+    const face = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) sums[place[indices[i + j]] * 3 + k] += face[k];
+  }
+  const tilt = new Float32Array(old);
+  place.forEach((from, v) => {
+    const amount = Math.min(1, Math.max(0, (Math.hypot(move[v * 3], move[v * 3 + 1], move[v * 3 + 2]) - 0.0005) / 0.0015));
+    const sum: Vec3 = [sums[from * 3], sums[from * 3 + 1], sums[from * 3 + 2]];
+    if (!amount || !length(sum)) return;
+    normalize(sum).forEach((n, k) => { tilt[v * 3 + k] = old[v * 3 + k] * (1 - amount) + (n - normals[v * 3 + k]) * amount; });
+  });
+  return tilt;
+}
+
+/** The app casts no shadows, so back teeth would glow at the corners of her mouth. This darkens the mouth towards the throat. */
+function mouthShade(positions: Floats): Floats {
+  const front = positions.reduce((most, n, i) => (i % 3 === 2 ? Math.max(most, n) : most), -Infinity);
+  return positions.map((_, i) => 1 - 0.85 * Math.min(1, Math.max(0, front - positions[i - (i % 3) + 2] - 0.006) / 0.02));
 }
 
 const normalsUsed = (shapes: Map<string, { tilt?: Float32Array }>) => [...shapes.values()].some((shape) => shape.tilt);

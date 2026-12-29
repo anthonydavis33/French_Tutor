@@ -1,3 +1,4 @@
+import type { Avatar } from "./avatar";
 import "./style.css";
 import { Mic } from "./audio/mic";
 import { Player } from "./audio/player";
@@ -24,7 +25,7 @@ interface Running {
   corrections: Correction[];
   goodbye?: boolean; // she has started saying goodbye
   lastReply: Int16Array[]; // her latest turn, kept for replay
-  avatar?: { close(): void };
+  avatar?: Avatar;
   startedAt: number;
   latencies: number[];
   frames: number[];
@@ -183,7 +184,7 @@ async function start(kind: Kind) {
     await Promise.all([
       player.context.resume(),
       mic.open(),
-      withAvatar && import("./avatar").then(async (m) => { avatar = await m.createAvatar($("avatar"), player); })
+      withAvatar && import("./avatar").then(async (m) => { avatar = await m.createAvatar($("avatar"), player, () => (holding ? "listening" : releasedAt ? "thinking" : "idle")); })
         .catch((error) => { console.error(error); $("avatar").hidden = true; }), // carry on with audio only
     ]);
     // Asked for last: the token must be used within a minute, and the mic prompt can take longer.
@@ -214,9 +215,15 @@ async function start(kind: Kind) {
         }
         status("Camille is speaking. Hold the button to answer.");
       },
-      onTranscript(who, text) { meter.addTranscript(text); log.add(who, text); updateText(); },
+      onTranscript(who, text) {
+        meter.addTranscript(text);
+        log.add(who, text);
+        updateText();
+        if (who === "her" && !holding && !dropOldReply) player.lips.read(text);
+      },
       onCorrection(correction) { if (!running?.carded) addCard(correction); },
       onReplyEnd() {
+        player.lips.finish();
         replyOpen = dropOldReply = false;
         if (!player.playing) yourTurn();
         showReport();
@@ -270,8 +277,8 @@ function hold() {
   if (!running || holding) return;
   holding = true;
   releasedAt = 0;
-  const { player, voice, mic, spoken } = running;
-  const record = (pcm: Int16Array) => { spoken.push(pcm); voice.sendAudio(pcm); };
+  const { player, voice, mic, spoken, avatar } = running;
+  const record = (pcm: Int16Array) => { spoken.push(pcm); voice.sendAudio(pcm); avatar?.hear(pcm); };
   $("talk").classList.add("held");
   status("Listening. Release when you have finished.");
   if (checking) { // she has not been told the answer is over yet, so just add to it
@@ -354,7 +361,7 @@ async function release() {
   setTimeout(() => { if (running === session && releasedAt && checks === id && !holding) notHeard(); }, 6000);
 }
 
-/** Counts rendered frames per second. The avatar itself is limited to 30. */
+/** Counts rendered frames per second. The avatar can draw up to one picture per screen refresh. */
 function countFrames(session: Running) {
   let frames = 0;
   let since = performance.now();
