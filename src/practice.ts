@@ -44,11 +44,14 @@ function showExercise() {
   const { english, gap } = deck[position];
   checked = false;
   $("typing-progress").textContent = position < planned ? `${position + 1} of ${planned}` : "One more try";
+  $<HTMLProgressElement>("typing-bar").max = deck.length;
+  $<HTMLProgressElement>("typing-bar").value = position;
   $("typing-task").textContent = gap ? "Fill in the missing word" : "Write this in French";
   $("typing-english").textContent = english;
   $("typing-gap").textContent = gap;
   $("typing-gap").hidden = !gap;
   $("typing-result").replaceChildren();
+  delete $("typing-result").dataset.mark;
   $("typing-check").textContent = "Check";
   answerField.value = "";
   answerField.readOnly = false;
@@ -60,6 +63,7 @@ function checkAnswer() {
   const result = mark(answerField.value, exercise);
   checked = true;
   answerField.readOnly = true;
+  $("typing-result").dataset.mark = result;
   const correct = make("strong", exercise.french);
   correct.lang = "fr";
   if (result === "wrong") {

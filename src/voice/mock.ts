@@ -1,4 +1,7 @@
+import { PATH } from "../../worker/path";
 import type { Home } from "../../worker/store";
+import type { Recap } from "../home";
+import { today } from "../ui";
 import type { VoiceEvents, VoiceProvider } from "./types";
 
 /** Development only (open /?mock): plays a buzz as her reply, so the page can be tested for free. */
@@ -50,12 +53,17 @@ export class MockVoice implements VoiceProvider {
   }
 }
 
+const day = (fromToday: number) => { const date = new Date(); date.setDate(date.getDate() + fromToday); return today(date); };
+const weekday = (new Date().getDay() + 6) % 7;
+
+/** A student in the middle of unit 4. */
 export const MOCK_HOME: Home = {
-  started: true, unit: 0, review: 2, fresh: ["Au revoir !"], goal: 4, cap: 25, spent: 1.23, memory: "",
-  week: ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"].map((day, i) => ({ day, done: i === 0 })),
-  units: [{ title: "First words", phrases: [
-    { french: "Bonjour !", english: "Hello", state: "learned" },
-    { french: "Merci !", english: "Thank you", state: "learning" },
-    { french: "Au revoir !", english: "Goodbye", state: "new" },
-  ] }],
+  started: true, unit: 3, review: 5, fresh: ["un café"], goal: 4, cap: 25, spent: 6.4, memory: "Learns French for a trip to Lyon.",
+  week: Array.from({ length: 7 }, (_, i) => ({ day: day(i - weekday), done: i < weekday && i !== 1 })),
+  units: PATH.map(({ title, phrases }, u) => ({
+    title,
+    phrases: phrases.map(({ french, english }, i) => ({ french, english, state: u < 3 && u + i !== 6 ? "learned" : u < 3 || (u === 3 && i < 3) ? "learning" : "new" })),
+  })),
 };
+
+export const MOCK_RECAP: Recap = { introduced: ["un café"], recalled: ["Ça va ?", "Merci !"], repeated: ["Et vous ?"], learned: ["Enchanté !"], counted: true };

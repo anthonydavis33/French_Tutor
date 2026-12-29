@@ -8,73 +8,95 @@
     <link rel="icon" href="data:," />
   </head>
   <body>
+    <div id="backdrop"></div>
     <main>
-      <section id="login" hidden>
-        <h1>French tutor</h1>
-        <form id="login-form">
+      <section id="login" class="middle" hidden>
+        <form id="login-form" class="paper">
+          <h1>French tutor</h1>
           <label for="passphrase">Passphrase</label>
           <input id="passphrase" type="password" autocomplete="current-password" required />
-          <button type="submit">Sign in</button>
+          <button type="submit" class="primary">Sign in</button>
+          <p id="login-error" class="error" role="alert"></p>
         </form>
-        <p id="login-error" class="error" role="alert"></p>
       </section>
 
       <section id="ready" hidden>
-        <div id="recap" role="status" hidden></div>
-        <h1 id="unit-title">Loading…</h1>
-        <p id="today"></p>
-        <button id="start" class="primary">Start today's lesson</button>
-        <button id="start-short" class="wide">Just 2 minutes</button>
-        <p id="error" class="error" role="alert"></p>
-        <p id="notice" role="status"></p>
-
-        <h2>This week</h2>
-        <ul id="week"></ul>
-        <p id="week-text"></p>
-
-        <h2>More practice</h2>
-        <div class="practice">
-          <label>Talk about <select id="topic"></select></label>
-          <button id="start-talk">Free conversation</button>
-          <button id="start-chat">Chat by text</button>
-          <button id="start-typing">Typing exercises</button>
-        </div>
-        <p id="typing-hint" class="label">Typing exercises open after your first lesson.</p>
-
-        <details>
-          <summary id="path-title">Your path</summary>
-          <ol id="path"></ol>
-        </details>
-
-        <details>
-          <summary>Settings</summary>
-          <p id="spend"></p>
-          <form id="settings">
-            <label>Monthly spending cap (US dollars) <input id="cap" type="number" min="0" max="200" step="1" required /></label>
-            <label>Weekly goal
-              <select id="goal">
-                <option value="1">1 day</option><option value="2">2 days</option><option value="3">3 days</option>
-                <option value="4">4 days</option><option value="5">5 days</option><option value="6">6 days</option><option value="7">7 days</option>
-              </select>
-            </label>
-            <button type="submit">Save</button>
-            <p id="settings-status" role="status"></p>
-          </form>
-          <div class="options">
-            <label>Voice
-              <select id="voice"><option>Kore</option><option>Aoede</option><option>Leda</option><option>Zephyr</option></select>
-            </label>
-            <label>Accent
-              <select id="accent"><option value="fr-FR">French (fr-FR)</option><option value="auto">Not set</option></select>
-            </label>
-            <label><input id="careful" type="checkbox" checked /> Careful listening (catches small slips, about 1 second slower)</label>
-            <label><input id="use-avatar" type="checkbox" checked /> Show avatar</label>
+        <header>
+          <p class="name">French tutor</p>
+          <button id="open-settings">Settings</button>
+        </header>
+        <div class="today">
+          <div id="recap" class="paper" role="status" hidden></div>
+          <p id="unit-number"></p>
+          <h1 id="unit-title">Loading…</h1>
+          <p id="today"></p>
+          <div class="go">
+            <button id="start" class="primary">Start today's lesson</button>
+            <button id="start-short">Just 2 minutes</button>
           </div>
+          <p id="error" class="error" role="alert"></p>
+          <p id="notice" role="status"></p>
+          <h2 id="week-text">This week</h2>
+          <ul id="week" aria-labelledby="week-text"></ul>
+          <h2>More practice</h2>
+          <div class="practice">
+            <div class="tile">
+              <button id="start-talk"><strong>Free conversation</strong><span>Talk with Camille</span></button>
+              <label>About <select id="topic"></select></label>
+            </div>
+            <button id="start-chat" class="tile"><strong>Chat by text</strong><span>Write to Camille, no microphone needed</span></button>
+            <button id="start-typing" class="tile"><strong>Typing exercises</strong><span id="typing-hint"></span></button>
+          </div>
+        </div>
+        <section class="menu paper" aria-labelledby="path-title">
+          <h2 id="path-title">Your path</h2>
+          <p id="path-count" class="label"></p>
+          <ol id="path"></ol>
+        </section>
+      </section>
+
+      <dialog id="settings-box" class="paper" aria-labelledby="settings-title">
+        <header>
+          <h1 id="settings-title">Settings</h1>
+          <p id="settings-status" role="status"></p>
+          <form method="dialog"><button>Close</button></form>
+        </header>
+        <form id="settings">
+          <h2>Goal and spending</h2>
+          <label>Weekly goal
+            <select id="goal">
+              <option value="1">1 day</option><option value="2">2 days</option><option value="3">3 days</option>
+              <option value="4">4 days</option><option value="5">5 days</option><option value="6">6 days</option><option value="7">7 days</option>
+            </select>
+          </label>
+          <label>Monthly spending cap (US dollars) <input id="cap" type="number" min="0" max="200" step="1" required /></label>
+          <div><meter id="spend-bar" min="0" aria-labelledby="spend"></meter><p id="spend" class="label"></p></div>
+        </form>
+        <div class="options">
+          <h2>Camille</h2>
+          <label>Voice
+            <select id="voice"><option>Kore</option><option>Aoede</option><option>Leda</option><option>Zephyr</option></select>
+          </label>
+          <label>Accent
+            <select id="accent"><option value="fr-FR">French</option><option value="auto">Not set</option></select>
+          </label>
+          <label class="tick"><input id="careful" type="checkbox" checked /> <span>Careful listening <span class="label">Catches small slips, about 1 second slower</span></span></label>
+          <label class="tick"><input id="use-avatar" type="checkbox" checked /> <span>Show Camille <span class="label">Turn off for sound only</span></span></label>
+        </div>
+        <div>
           <h2>What Camille remembers about you</h2>
           <p id="memory"></p>
           <button id="forget">Forget this</button>
+        </div>
+        <details>
+          <summary>Details of the last lesson</summary>
+          <h2>Transcript</h2>
+          <pre id="transcript"></pre>
+          <h2>Measurements</h2>
+          <pre id="report"></pre>
+          <button id="copy">Copy measurements</button>
         </details>
-      </section>
+      </dialog>
 
       <section id="session" hidden data-state="loading">
         <div id="stage"><div id="avatar"></div></div>
@@ -112,42 +134,38 @@
         </footer>
       </section>
 
-      <section id="typing" hidden>
-        <p id="typing-progress" class="label"></p>
-        <h1 id="typing-task"></h1>
-        <p id="typing-english" class="prompt"></p>
-        <p id="typing-gap" class="prompt" lang="fr"></p>
-        <form id="typing-form">
+      <section id="typing" class="middle" hidden>
+        <form id="typing-form" class="paper">
+          <header>
+            <p id="typing-progress" class="label"></p>
+            <button id="typing-end" type="button">Stop</button>
+          </header>
+          <progress id="typing-bar" aria-labelledby="typing-progress"></progress>
+          <h1 id="typing-task"></h1>
+          <p id="typing-english" class="prompt"></p>
+          <p id="typing-gap" class="prompt" lang="fr"></p>
           <input id="typing-answer" lang="fr" aria-label="Your answer" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
           <div id="typing-accents" class="accents"></div>
           <p id="typing-result" role="status"></p>
           <button id="typing-check" type="submit" class="primary">Check</button>
         </form>
-        <button id="typing-end">Stop</button>
       </section>
 
-      <section id="chat" hidden>
-        <h1>Chat with Camille</h1>
-        <p class="label">Write in French, English or a mix.</p>
-        <ol id="chat-log" aria-live="polite"></ol>
-        <p id="chat-status" role="status"></p>
-        <form id="chat-form">
-          <input id="chat-text" lang="fr" aria-label="Your message" maxlength="500" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
-          <div id="chat-accents" class="accents"></div>
-          <button id="chat-send" type="submit" class="primary">Send</button>
-        </form>
-        <button id="chat-end">Back</button>
+      <section id="chat" class="middle" hidden>
+        <div class="paper">
+          <header>
+            <div><h1>Chat with Camille</h1><p class="label">Write in French, English or a mix.</p></div>
+            <button id="chat-end">Back</button>
+          </header>
+          <ol id="chat-log" aria-live="polite"></ol>
+          <p id="chat-status" class="label" role="status"></p>
+          <form id="chat-form">
+            <div id="chat-accents" class="accents"></div>
+            <input id="chat-text" lang="fr" aria-label="Your message" maxlength="500" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+            <button id="chat-send" type="submit" class="primary">Send</button>
+          </form>
+        </div>
       </section>
-
-      <details class="outside">
-        <summary>Transcript</summary>
-        <pre id="transcript"></pre>
-      </details>
-      <details class="outside">
-        <summary>Measurements</summary>
-        <pre id="report"></pre>
-        <button id="copy">Copy</button>
-      </details>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

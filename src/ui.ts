@@ -20,7 +20,7 @@ export async function post(path: string, body: unknown) {
 
 const VIEWS = ["login", "ready", "session", "typing", "chat"] as const;
 export function show(view: (typeof VIEWS)[number]) {
-  for (const part of document.querySelectorAll<HTMLElement>(".outside")) part.hidden = view === "session";
+  $<HTMLDialogElement>("settings-box").close();
   for (const id of VIEWS) $(id).hidden = id !== view;
   window.scrollTo(0, 0);
 }

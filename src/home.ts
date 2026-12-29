@@ -21,7 +21,8 @@ function weekText(done: number, goal: number): string {
 
 export function showHome(home: Home) {
   const unit = home.units[home.unit];
-  $("unit-title").textContent = `Unit ${home.unit + 1}: ${unit.title}`;
+  $("unit-number").textContent = `Unit ${home.unit + 1}`;
+  $("unit-title").textContent = unit.title;
   $("today").textContent = home.started ? lessonSummary(home) : "Your first lesson: three words, starting with hello.";
 
   $("week").replaceChildren(...home.week.map(({ day, done }) => {
@@ -34,35 +35,45 @@ export function showHome(home: Home) {
   $("week-text").textContent = weekText(home.week.filter((d) => d.done).length, home.goal);
 
   $<HTMLButtonElement>("start-typing").disabled = !canType(home);
-  $("typing-hint").hidden = canType(home);
+  $("typing-hint").textContent = canType(home) ? "Practise spelling what you know, for free" : "Opens after your first lesson";
   const topic = $<HTMLSelectElement>("topic");
   const chosen = topic.value;
   topic.replaceChildren(new Option("Camille chooses", ""), ...home.units.slice(0, home.unit + 1).map((u, i) => new Option(u.title, String(i))));
   topic.value = chosen;
   if (topic.selectedIndex < 0) topic.selectedIndex = 0;
 
-  $("path-title").textContent = `Your path: unit ${home.unit + 1} of ${home.units.length}`;
+  $("path-count").textContent = `Unit ${home.unit + 1} of ${home.units.length}`;
   $("path").replaceChildren(...home.units.map(({ title, phrases }, i) => {
     const learned = phrases.filter((p) => p.state === "learned").length;
-    const item = make("li");
+    const done = learned === phrases.length;
+    const item = make("li", "", done ? "done" : "");
     const details = make("details") as HTMLDetailsElement;
-    details.append(make("summary", `${i + 1}. ${title} (${learned} of ${phrases.length} learned)`));
+    const summary = make("summary");
+    const count = make("span", `${learned}/${phrases.length}`, "label");
+    count.setAttribute("aria-label", `${learned} of ${phrases.length} learned`);
+    summary.append(make("span", done ? "✓" : String(i + 1), "stop"), make("span", title), count);
     const list = make("ul");
     for (const { french, english, state } of phrases) {
       const line = make("li");
       const words = make("span", french);
       words.lang = "fr";
-      line.append(words, make("span", ` ${english}`, "label"));
-      if (state !== "new") line.append(make("span", ` ${state}`, state));
+      line.append(words, make("span", english, "label"));
+      if (state !== "new") line.append(make("span", state, state));
       list.append(line);
     }
-    details.append(list);
-    if (i === home.unit) item.setAttribute("aria-current", "step");
+    details.append(summary, list);
+    if (i === home.unit) { item.setAttribute("aria-current", "step"); details.open = true; }
     item.append(details);
     return item;
   }));
+  const list = $("path");
+  const current = list.children[home.unit] as HTMLElement;
+  list.scrollTop = current.offsetTop - list.offsetTop - 60; // keeps the unit before it in sight
 
   $("spend").textContent = `About $${home.spent.toFixed(2)} of $${home.cap.toFixed(2)} used this month.`;
+  const bar = $<HTMLMeterElement>("spend-bar");
+  bar.max = home.cap || 1;
+  bar.value = home.spent;
   $<HTMLInputElement>("cap").value = String(home.cap);
   $<HTMLSelectElement>("goal").value = String(home.goal);
   $("memory").textContent = home.memory || "Nothing yet.";
@@ -78,11 +89,18 @@ export function showRecap(recap: Recap) {
     ["Coming back soon", recap.repeated],
   ];
   const shown = lines.filter(([, phrases]) => phrases.length);
-  $("recap").replaceChildren(make("h2", "Lesson saved"), ...shown.map(([label, phrases]) => {
+  const header = make("header");
+  const close = make("button", "Close");
+  close.addEventListener("click", () => { $("recap").hidden = true; });
+  header.append(make("h2", "Lesson saved"), close);
+  const list = make("div");
+  $("recap").replaceChildren(header, list);
+  list.append(...shown.map(([label, phrases]) => {
     const line = make("p");
     line.append(make("span", `${label}: `, "label"), phrases.join("  ·  "));
     return line;
   }));
-  if (!shown.length) $("recap").append(make("p", "Good to see you. Your phrases will be ready next time."));
+  if (!shown.length) list.append(make("p", "Good to see you. Your phrases will be ready next time."));
   $("recap").hidden = false;
+  $("notice").textContent = "";
 }

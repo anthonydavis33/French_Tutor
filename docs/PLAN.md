@@ -145,6 +145,9 @@ live. That looks better and runs faster than a full live 3D room. Her lighting h
 **Milestone 7 is built.** Camille sits in a rendered café (`tools/places/`, [PLACES.md](PLACES.md)), and the lesson fills the window.
 The room was modelled for this app. The sound is a real café recording under CC0, so both may be passed on.
 
+**Milestone 8 is built.** The café is the backdrop of every screen. Today's lesson, the week and extra practice are on the left, and the
+path is a menu on the right. Settings open in their own window, which also holds the transcript and measurements of the last lesson.
+
 **To settle before milestone 12**
 - **Camille's license.** Epic allows MetaHumans in other engines, but its pages do not say whether a converted GLB may be
   handed out inside an app. Read the current EULA or ask Epic. The fallback is an avatar with a free license, such as `mpfb.glb`.

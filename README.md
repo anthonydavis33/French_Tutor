@@ -83,6 +83,15 @@ means saying it out loud.
 Progress is saved in the `data` folder on this PC. Git ignores it, so **it is not backed up**. To back it up, stop the
 server and copy the folder. To start again from zero, stop the server and rename it.
 
+## Milestone 8 test (PC)
+
+1. Open the app. Is it clear at once what to do today?
+2. Do a two-minute lesson and end it. Your recap appears above today's lesson after a few seconds.
+3. Look through your path on the right, and open an earlier and a later unit.
+4. Open **Settings** and change the weekly goal. It saves by itself. The transcript and measurements are at the bottom, under
+   **Details of the last lesson**.
+5. Do a round of typing with only the keyboard: Enter checks, and Enter again goes on. Then try the chat.
+
 ## Milestone 7 test (PC)
 
 1. Start a lesson and leave the mouse alone. Can you do all of it with the space bar?
@@ -105,7 +114,7 @@ The live voice model tends to hear the phrase it expects, and praised "une café
 model checks each answer first, without being told what to expect, and Camille is told about any mistake before she
 speaks. If the check takes more than 2 seconds, she answers without it. It may still miss a word that was left out.
 
-The page's cost is an estimate from the token counts Google reports. The next day, compare it with the Spend page.
+The cost under **Settings > Details of the last lesson** is an estimate from the token counts Google reports. The next day, compare it with the Spend page.
 
 Google closes the session after 2 minutes of silence, and sessions last 15 minutes at most. Start a new lesson to carry on.
 

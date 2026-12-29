@@ -63,6 +63,7 @@ function status(state: State, title = SIGNS[state][0], hint = SIGNS[state][1]) {
   $("hint").replaceChildren(...hint.split(/(\[\w+\])/).map((part) => (part.startsWith("[") ? make("kbd", part.slice(1, -1)) : part)));
 }
 const PLACE = "cafe";
+$("backdrop").style.setProperty("--picture", `url("/places/${PLACE}/room.webp")`);
 
 let home: Home | undefined;
 
@@ -81,7 +82,7 @@ const minutesIn = (session: Running) => (performance.now() - session.startedAt) 
 
 /** Saves the lesson so far. When done, the server grades it and sends back a recap. */
 async function saveLesson(session: Running, done = false): Promise<Recap | null> {
-  if (mocked) return null;
+  if (mocked) return done ? (await import("./voice/mock")).MOCK_RECAP : null;
   const response = await fetch("/api/lesson", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -450,17 +451,24 @@ $("start").addEventListener("click", () => void start("full"));
 $("start-short").addEventListener("click", () => void start("short"));
 $("start-talk").addEventListener("click", () => void start("talk"));
 setUpPractice(() => home, () => void refreshHome().catch(showHomeError));
-$("settings").addEventListener("submit", async (event) => {
-  event.preventDefault();
+const settings = $<HTMLFormElement>("settings");
+const settingsStatus = (text: string) => { $("settings-status").textContent = text; };
+$("open-settings").addEventListener("click", () => { settingsStatus(""); $<HTMLDialogElement>("settings-box").showModal(); });
+settings.addEventListener("submit", (event) => event.preventDefault()); // Enter in the cap field: the change event saves it
+settings.addEventListener("change", async () => {
+  if (!settings.reportValidity()) return;
   try {
     await post("/api/settings", { cap: $<HTMLInputElement>("cap").valueAsNumber, goal: Number($<HTMLSelectElement>("goal").value) });
     await refreshHome();
-    $("settings-status").textContent = "Saved.";
+    settingsStatus("Saved");
   } catch (error) {
-    $("settings-status").textContent = (error as Error).message;
+    settingsStatus((error as Error).message);
   }
 });
-$("forget").addEventListener("click", () => void post("/api/settings", { forget: true }).then(refreshHome).catch(showHomeError));
+$("forget").addEventListener("click", () => {
+  if (!confirm("Forget everything Camille remembers about you? Your progress stays.")) return;
+  void post("/api/settings", { forget: true }).then(refreshHome).then(() => settingsStatus("Forgotten"), (error: Error) => settingsStatus(error.message));
+});
 
 // Choices that belong to this device rather than to the student's progress.
 for (const id of ["voice", "accent", "careful", "use-avatar"]) {
