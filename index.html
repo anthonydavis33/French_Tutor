@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <title>French tutor: voice test</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <main>
+      <section id="login" hidden>
+        <h1>French tutor</h1>
+        <form id="login-form">
+          <label for="passphrase">Passphrase</label>
+          <input id="passphrase" type="password" autocomplete="current-password" required />
+          <button type="submit">Sign in</button>
+        </form>
+        <p id="login-error" class="error" role="alert"></p>
+      </section>
+
+      <section id="ready" hidden>
+        <h1>Voice test</h1>
+        <button id="start" class="primary">Start talking</button>
+        <p id="error" class="error" role="alert"></p>
+        <div class="options">
+          <label>Voice
+            <select id="voice"><option>Kore</option><option>Aoede</option><option>Leda</option><option>Zephyr</option></select>
+          </label>
+          <label>Accent
+            <select id="accent"><option value="fr-FR">French (fr-FR)</option><option value="auto">Not set</option></select>
+          </label>
+          <label><input id="use-avatar" type="checkbox" checked /> Show avatar</label>
+        </div>
+      </section>
+
+      <section id="session" hidden>
+        <div id="avatar"></div>
+        <p id="status" role="status"></p>
+        <button id="talk" class="primary">Hold to talk</button>
+        <div id="log" aria-label="Transcript"></div>
+        <button id="end">End session</button>
+      </section>
+
+      <details open>
+        <summary>Measurements</summary>
+        <pre id="report"></pre>
+        <button id="copy">Copy</button>
+      </details>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,122 @@
+# French tutor: milestone 0 plan
+
+Checked against official docs on 2026-12-28. Nothing here has been built or measured yet.
+
+## Architecture
+
+```
+Browser (PC or Android PWA)                     Cloudflare Worker (free plan)
+  UI, push-to-talk, subtitles, cards  -- login --> /api/login     sets a session cookie
+  TalkingHead + HeadAudio (avatar)    -- cookie -> /api/token     cap check, then mints a Gemini token
+  VoiceProvider interface             -- cookie -> /api/progress  words, mistakes, sessions, spend
+        |                                                 |
+        | WebSocket, short-lived token                    +-- D1 database (SQLite)
+        v                                                 +-- Gemini API key (Worker secret)
+  Gemini Live API
+```
+
+Audio goes straight from the browser to Google, which keeps latency low. The Worker only handles
+login, tokens and saved data. The instructor prompt is built on the Worker and locked into the
+token, so the browser cannot change it.
+
+## Stack
+
+| Part | Choice | Why |
+| --- | --- | --- |
+| Voice | `gemini-live-1` | Google's current production voice model. Supports French, transcripts, tool calls and push-to-talk |
+| Voice transport | WebSocket (`BidiGenerateContent`) | Push-to-talk does not work over Google's WebRTC option. This API also lets us cap context size |
+| Session summaries | `gemini-3.5-flash-lite` | $0.30 in / $2.50 out per 1M tokens; well under a cent per session |
+| Frontend | TypeScript + Vite, no UI framework | Few screens, and the 3D canvas does most of the work |
+| PWA | `vite-plugin-pwa` | Generates the install manifest and the offline cache |
+| Avatar | TalkingHead 1.8.2 (three.js) + HeadAudio 1.1.0 | Both MIT and active this month |
+| Spaced repetition | `ts-fsrs` | MIT implementation of FSRS, so we do not write our own scheduler |
+| Tests | Vitest | Scheduling, cost tracking, token endpoint |
+
+**How key features work**
+- **Correction cards:** the model calls a `show_correction` tool with what you said, the better version and the reason.
+- **Replay:** each of her turns is kept in memory. Slow replay is the same audio time-stretched, so it costs nothing.
+- **Memory:** a short summary, due words and recent mistakes go into the next session's prompt. Old sessions are never replayed.
+- **Avatar:** one GLB plus a small config file. Audio-only mode skips loading 3D entirely.
+
+## Hosting and login
+
+**Cloudflare Workers + D1, free plan.** One deploy covers the site, API and database, with HTTPS on a
+free `workers.dev` address. The limits (100,000 requests a day, 5 GB of storage) are far above one user's needs.
+
+**Login:** one long random passphrase, entered once per device, then a long-lived secure cookie, with
+rate-limited attempts. I looked at Cloudflare Access, which needs no login code, but it signs you out at
+least monthly through a redirect page. That works against "one tap to hearing her speak".
+
+## Monthly cost at 15 minutes a day
+
+Hosting is $0. Voice is the only real cost. Audio is about $0.005/min in and $0.018/min out, but Google
+also **re-bills the whole conversation so far on every turn**. `gemini-live-1` is documented to discount
+that repeated part by 95%, automatically but without a guarantee.
+
+| Case (15 min, 30 days) | Per session | Per month |
+| --- | --- | --- |
+| Caching works as documented | $0.21 to $0.23 | **about $6 to $7** |
+| No caching, context capped | $0.92 | **about $28** |
+| No caching, no context cap, twice the turns | $3.10 | about $93 |
+
+Assumes 3 turns a minute, you talking 4.5 minutes and her 7.5, a 2,500-token prompt, and all 15 minutes
+live. Review and recap can run partly without the live model, which lowers it. Milestone 1 measures the real figure.
+
+**Spending protection, in layers**
+1. Context is capped in every session, so the third row should not happen.
+2. The Worker refuses new tokens at your cap (default $25). It reserves an estimated session cost up front, so a crashed session still counts.
+3. Each token starts one session and expires shortly after the planned length.
+4. You set a spend cap on the Google project too. Google calls it experimental, with about 10 minutes of lag.
+5. Use prepaid credit with auto-reload off.
+
+## Risks
+
+| Risk | Plan |
+| --- | --- |
+| **She may accept bad French.** Speech models tend to hear what you meant, and transcripts can tidy up your mistakes | Milestone 1 test: say 10 deliberate mistakes and count how many she catches. Cards use her judgement, not just the transcript |
+| **French lip-sync may look off.** HeadAudio's model was trained only on English voices, and its author says accuracy is limited | Judge it on French in milestone 1, especially "tu", "deux" and "bon". Fallbacks: tune the mouth shapes, or use TalkingHead's text-driven French module |
+| **Slow, simple French may drift** back to normal speed | Prompt first, then voice choice. Slow replay always works |
+| **Accent in a mixed-language voice.** Leaving the language unset defaults to US English conditioning | Compare `fr-FR` with unset, listening to both her French and her English |
+| **Phone performance** | Target 30 fps, compressed GLB, audio-only fallback |
+| **Google changes models often** | The `VoiceProvider` interface; `gemini-4-live` works on the same API |
+
+## Corrections to the brief
+
+- **"Native audio" models:** the older Gemini 2.5 ones are superseded. Use `gemini-live-1`. `gemini-live-duplex-1` is a poor fit: it is optimized for English, has no push-to-talk, and would cost about $40 a month.
+- **Use the paid tier.** On the free tier Google may use your voice data to improve products, and human reviewers may read it.
+- **Test avatar:** `mpfb.glb` is the only bundled avatar that is CC0 (no restrictions). It is 37 MB and Cloudflare's per-file limit is 25 MiB, so it needs compressing. The other bundled avatars are non-commercial.
+
+## MetaHuman (milestone 6)
+
+**License: fine for this.** Epic allows MetaHumans in any engine, with no royalty outside Unreal and no seat
+fee at your scale. Epic removed the clause restricting MetaHuman use with AI on 2026-10-30. The MetaHuman
+FAQ page still shows the old wording, but it only barred training or testing AI, not an AI-voiced character.
+
+**What the export needs**
+1. MetaHuman Creator in UE 5.6 or later, using a low LOD.
+2. Bake the 52 ARKit shapes to morph targets. MetaHuman faces run on bones and RigLogic and ship without them. This is the hard step.
+3. Build the 15 Oculus visemes from those shapes in Blender.
+4. Re-rig or rename the skeleton to Mixamo conventions, with a root named `Armature`.
+5. Replace strand hair with hair cards, and rebuild the skin and eye materials as standard glTF PBR.
+6. Compress with meshopt and WebP, to under 25 MiB.
+
+Community pipelines exist, including [metahuman-to-glb](https://github.com/creategamecharacters/metahuman-to-glb)
+and a [Fab plugin](https://www.fab.com/listings/88fa82af-3210-42e1-81f0-9a613da436ef). I have not tested
+them. Expect to lose fine lip and wrinkle correctives.
+
+## Milestone 1 scope
+
+A bare page with login, push-to-talk, live voice and the test avatar, run locally and then deployed so the
+phone can be tested. No lessons, saved progress or styling. The report will cover:
+- time from releasing the button to hearing her (median and worst), on PC and phone
+- mistakes caught out of 10
+- lip-sync quality in French, with a recording
+- cost per 10 minutes, and whether the caching discount appears on the bill
+- phone frame rate
+
+## Sources
+
+- Gemini: [Live overview](https://ai.google.dev/gemini-api/docs/live-api), [pricing](https://ai.google.dev/gemini-api/docs/pricing), [billing per turn](https://ai.google.dev/gemini-api/docs/live-api/best-practices), [caching](https://ai.google.dev/gemini-api/docs/caching), [tokens](https://ai.google.dev/gemini-api/docs/live-api/ephemeral-tokens), [push-to-talk limits](https://ai.google.dev/gemini-api/docs/live-api/live-interactions), [spend caps](https://ai.google.dev/gemini-api/docs/billing), [terms](https://ai.google.dev/gemini-api/terms)
+- Avatar: [TalkingHead](https://github.com/met4citizen/TalkingHead), [HeadAudio](https://github.com/met4citizen/HeadAudio)
+- Epic: [MetaHuman license FAQ](https://www.metahuman.com/license), [EULA](https://www.unrealengine.com/eula/unrealengine), [EULA change log](https://www.unrealengine.com/eula-change-log/unreal)
+- Cloudflare: [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/), [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/), [limits](https://developers.cloudflare.com/workers/platform/limits/), [Access sessions](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/)

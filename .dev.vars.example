@@ -1,0 +1,4 @@
+# Copy to .dev.vars (never committed). Both values are Worker secrets.
+GEMINI_API_KEY=
+# At least 20 characters. You type this once per device.
+APP_PASSPHRASE=
