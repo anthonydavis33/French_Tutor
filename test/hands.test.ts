@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { type Arm, type Hand, reach, rotate, type Vec } from "../src/arms.ts";
+import { type Arm, conjugate, drop, type Hand, reach, rotate, times, type Vec } from "../src/arms.ts";
+import { shares } from "../src/forearms.ts";
 import { Hands, SHAPES, type Shape } from "../src/hands.ts";
 import type { Cue } from "../src/lips/align.ts";
 import { Motion } from "../src/motion.ts";
@@ -47,6 +48,23 @@ describe("hands", () => {
     for (let i = 0; i < 8 * FPS; i++) { hands.keep(0.7); hands.update(1 / FPS); if (hands.up) up++; }
     expect(up / FPS).toBeLessThan(3.6);
   });
+  it("rests on the table and never reaches through it", () => {
+    const hands = new Hands();
+    hands.sitAt(-0.2);
+    const [first] = run(hands, 1 / FPS);
+    for (const hand of [first.left, first.right]) { expect(hand.at[1]).toBeGreaterThan(-0.18); expect(hand.at[1]).toBeLessThan(-0.13); }
+    for (const shape of ["open", "hold", "you", "me"] as const) {
+      hands.show(shape, "both", 0.4, 1);
+      hands.stroke(0.8, 1);
+      for (const { left, right } of run(hands, 2.5)) for (const hand of [left, right]) expect(hand.at[1] - drop(hand)).toBeGreaterThan(-0.2001);
+    }
+  });
+  it("lies still on the table", () => {
+    const hands = new Hands();
+    hands.sitAt(-0.2);
+    const heights = run(hands, 5).map(({ left }) => left.at[1]);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(0.001);
+  });
   it("drops onto a stressed word", () => {
     const hands = new Hands();
     hands.show("open", "both", 0.4, 3);
@@ -86,5 +104,26 @@ describe("gestures in speech", () => {
       expect(apart(listening.left.at, SHAPES.rest.at)).toBeLessThan(0.03);
     }
     expect(used).toBeGreaterThan(10);
+  });
+  it("never bends a wrist further than a real one, and keeps the forearm above the table", () => {
+    const arm = { side: 1 as const, shoulder: [0.148, 0, 0] as Vec, upper: 0.28, fore: 0.247 };
+    const table = { height: -0.21, edge: 0.05, radius: 0.43 };
+    for (const [name, shape] of Object.entries(SHAPES)) {
+      if (name === "rest") continue; // only without a table
+      const at: Vec = [shape.at[0], Math.max(shape.at[1], -0.2 + drop(shape)), shape.at[2]];
+      const pose = reach(arm, { ...shape, at }, table);
+      const [x, y, z] = rotate(times(conjugate(pose.foreArm), pose.hand), [0, 1, 0]);
+      expect(Math.acos(Math.min(1, y / Math.hypot(x, y, z))), name).toBeLessThan(1.2);
+      for (let i = 0; i <= 10; i++) {
+        const point = pose.elbow.map((n, k) => n + (pose.wrist[k] - n) * (i / 10));
+        const inside = table.radius - Math.hypot(point[0], point[2] - table.edge - table.radius);
+        if (inside > 0.01) expect(point[1] - table.height, name).toBeGreaterThan(0.02);
+      }
+    }
+  });
+  it("spreads the turn of the forearm from the elbow to the wrist", () => {
+    for (let along = -0.1; along <= 1.1; along += 0.05) expect(shares(along).reduce((a, b) => a + b)).toBeCloseTo(1);
+    expect(shares(0)).toEqual([1, 0, 0]);
+    expect(shares(1)).toEqual([0, 0, 1]);
   });
 });

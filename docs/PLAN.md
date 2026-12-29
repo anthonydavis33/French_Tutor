@@ -122,3 +122,32 @@ phone can be tested. No lessons, saved progress or styling. The report will cove
 - **Sync, phone and reminders** moved to milestone 5. Until then progress is saved on the PC, in a local copy of the
   same database (D1), and has to be copied across when the app is deployed.
 - **Milestone 4** is typing, more units and free conversation. **Milestone 6** is the custom avatar, built from a MetaHuman.
+
+## Next milestones (added 2026-12-29)
+
+**New end goal:** a polished app that can be given to someone else, who runs it with their own Gemini key. Looks and ease
+of use come first, then the lessons, then packaging. Stop after each milestone, as before. Milestone 5 (phone, sync,
+reminders) stays on hold; parts of it may return in milestone 11.
+
+| Milestone | What it adds | Done when |
+| --- | --- | --- |
+| **7. The café and a new lesson screen** | Camille sits at a café table and fills the window. Controls, subtitles and corrections sit on top of the scene. The space bar is shown as the way to talk, with clear signs for listening, thinking and speaking. Soft café sound with a volume control | A lesson runs start to finish without scrolling, and it is always clear whose turn it is |
+| **8. The rest of the app** | Home, path, chat, typing, recap and settings get the same look. Transcript and measurements move out of sight | No screen looks like a test page |
+| **9. Livelier Camille** | Seated poses, hands on the table, a cup to hold, smoother changes between listening, thinking and talking, and reactions to right and wrong answers | A ten-minute lesson shows no stiff or repeated movement |
+| **10. More places** | A bookshop first, then others such as a park bench or a train. Places match the scene of the unit, and can be chosen for free conversation | A new place is a set of files, with no code changes |
+| **11. Lessons** | Listening practice with short stories, more units, and a review of how the lessons feel | Agreed when we get there, after some weeks of real lessons |
+| **12. Give it to someone** | An installer or one-click start, a first-run guide for getting and testing a Gemini key, backup of progress, and an avatar that may be shared | Someone else sets it up without help |
+
+**How the places are made:** modelled in Blender 5.2, which is installed. The camera barely moves, so the room can be
+rendered in Blender as a high-quality background, with only Camille, the table and small moving things such as steam drawn
+live. That looks better and runs faster than a full live 3D room. Her lighting has to match the picture.
+
+**Milestone 7 is built.** Camille sits in a rendered café (`tools/places/`, [PLACES.md](PLACES.md)), and the lesson fills the window.
+The room was modelled for this app. The sound is a real café recording under CC0, so both may be passed on.
+
+**To settle before milestone 12**
+- **Camille's license.** Epic allows MetaHumans in other engines, but its pages do not say whether a converted GLB may be
+  handed out inside an app. Read the current EULA or ask Epic. The fallback is an avatar with a free license, such as `mpfb.glb`.
+- **Everything else that ships** (3D models, textures, sounds, fonts) must allow redistribution. Keep a list from milestone 7 on.
+- **Each person's key stays on their own computer**, on the server side of the app, and never goes into the shared files.
+  Google is also changing its key types, so check its current rules for keys, age and country then.

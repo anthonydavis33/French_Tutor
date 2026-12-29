@@ -8,7 +8,7 @@ import { check } from "../tools/avatar/check.ts";
 import { referenceRig } from "../tools/avatar/cli.ts";
 import { convert, readRig } from "../tools/avatar/convert.ts";
 import { invert, multiply, position, type Mat4 } from "../tools/avatar/math.ts";
-import { restoreHair, restoreSkin } from "../tools/avatar/metahuman.ts";
+import { restoreHair, restoreSkin, strandColour } from "../tools/avatar/metahuman.ts";
 import { ARKIT, BONES, helperBone, shapeName, targetBone, VISEMES } from "../tools/avatar/rig.ts";
 
 const rig = referenceRig();
@@ -182,6 +182,30 @@ describe("avatar converter", () => {
       const pixels = await sharp(material.getBaseColorTexture()!.getImage()!).raw().toBuffer();
       expect([pixels[3], pixels[7]]).toEqual([255, 0]);
       expect(await restoreHair(document, join(folder, "textures/other.glb"))).toEqual([]);
+    } finally { rmSync(folder, { recursive: true }); }
+  });
+
+  it("keeps the direction and colour of strands, so that the app can light them", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "avatar-"));
+    try {
+      for (const name of ["03-glb/textures", "01-glb/textures"]) mkdirSync(join(folder, name), { recursive: true });
+      const map = (file: string, pixels: number[]) => sharp(Buffer.from(pixels), { raw: { width: 2, height: 1, channels: 3 } }).png().toFile(join(folder, file));
+      await map("03-glb/textures/Hair_Bob_CardsAtlas_Attribute.png", [255, 0, 128, 0, 0, 128]);
+      await map("01-glb/textures/Hair_Bob_CardsAtlas_Tangent.png", [200, 10, 128, 60, 10, 128]);
+      const name = "Hair_Bob_CardsMesh_Mat";
+      writeFileSync(join(folder, "03-glb/mh_materials.json"), JSON.stringify({ materials: [{ material_name: name, params: { base_color: [0.2, 0.1, 0.05, 1], alpha_stem: "Hair_Bob_CardsAtlas_Attribute" }, textures: {} }] }));
+      const document = new Document();
+      const material = document.createMaterial(name);
+      await restoreHair(document, join(folder, "03-glb/camille.glb"));
+      expect(material.getExtras()).toEqual({ strands: true });
+      expect([...(await sharp(material.getNormalTexture()!.getImage()!).raw().toBuffer())]).toEqual([200, 10, 128, 60, 10, 128]);
+      const colour = (melanin: number) => {
+        writeFileSync(join(folder, "01-glb/mh_manifest.json"), JSON.stringify({ groom_materials: { MI_Hair_Bob_Hair: { scalars: { hairMelanin: melanin, hairRedness: 0.3 } } } }));
+        return strandColour(join(folder, "03-glb"), name, []);
+      };
+      const [fair, dark] = [colour(0.1), colour(0.8)];
+      fair.forEach((n, i) => expect(n).toBeGreaterThan(dark[i]));
+      expect(dark[0]).toBeGreaterThan(dark[2]); // brown, not blue
     } finally { rmSync(folder, { recursive: true }); }
   });
 

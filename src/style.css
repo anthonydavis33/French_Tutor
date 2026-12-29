@@ -11,14 +11,6 @@ input:not([type="checkbox"]), select, button { font: inherit; padding: 0.6rem 0.
   background: #1d4ed8; color: #fff; font-weight: 600;
 }
 .primary:disabled { opacity: 0.6; }
-#talk { touch-action: none; user-select: none; -webkit-user-select: none; }
-#talk.held { background: #b91c1c; }
-#avatar { height: 45vh; }
-@media (min-width: 40rem) { #avatar { height: 60vh; } }
-#status { min-height: 1.5em; text-align: center; }
-.listen { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-block: 0.75rem; }
-#subtitles p { margin: 0.25rem 0; text-align: center; }
-#french { font-size: 1.2rem; }
 h2 { font-size: 1rem; margin-block: 1rem 0.5rem; }
 .cards { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.5rem; }
 .cards li { border: 1px solid light-dark(#cbd5e1, #475569); border-radius: 8px; padding: 0.6rem 0.8rem; }
@@ -53,3 +45,79 @@ pre { white-space: pre-wrap; }
 #chat-log p { margin: 0; }
 #chat-log button { margin-top: 0.4rem; font-size: 0.9rem; }
 #chat-log .cards { margin: 0.5rem 0 0; }
+
+/* The lesson fills the window. The scene is a picture with the live avatar on top, and both fill the height, so they line up. */
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#session {
+  --glass: rgb(28 20 15 / 0.62); --line: rgb(255 240 220 / 0.18); --accent: #f0b45c;
+  position: fixed; inset: 0; overflow: hidden; background: #2a1c13; color: #fff8ee; color-scheme: dark;
+}
+#stage { position: absolute; inset: 0; margin-inline: auto; max-width: calc(100vh * var(--aspect, 2.4)); background: var(--picture) center / auto 100% no-repeat; transition: filter 0.9s, transform 1.2s; }
+#avatar { position: absolute; inset: 0; transition: opacity 0.7s; }
+#avatar canvas { display: block; }
+[data-state="loading"] #stage { filter: blur(14px) brightness(0.7); transform: scale(1.04); }
+[data-state="loading"] :is(#avatar, .listen, #end) { opacity: 0; }
+[data-state="loading"] :is(.listen, #end) { visibility: hidden; }
+#session button { color: inherit; background: var(--glass); border: 1px solid var(--line); border-radius: 999px; backdrop-filter: blur(12px); cursor: pointer; transition: background 0.2s, border-color 0.2s, opacity 0.2s; }
+#session button:hover:not(:disabled) { background: rgb(60 42 30 / 0.78); }
+#session button:disabled { opacity: 0.45; cursor: default; }
+#session :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+#session header { position: absolute; inset: 0 0 auto; display: flex; align-items: center; gap: 0.75rem; padding: 0.9rem 1rem; }
+#lesson-title { margin: 0 auto 0 0; padding: 0.5rem 1rem; border-radius: 999px; background: var(--glass); backdrop-filter: blur(12px); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#sound { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0 1rem; border-radius: 999px; background: var(--glass); backdrop-filter: blur(12px); }
+#sound svg { width: 1.3rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#sound input { width: 6rem; padding: 0; min-height: 0; accent-color: var(--accent); }
+#corrections { position: absolute; top: 5rem; right: 1rem; bottom: 9rem; width: min(20rem, 30vw); overflow: hidden auto; scrollbar-width: thin; pointer-events: none; }
+#session .cards { margin: 0; }
+#session .cards li { pointer-events: auto; border: 0; border-radius: 14px; padding: 0.8rem 1rem; background: rgb(255 250 242 / 0.95); color: #33241a; box-shadow: 0 8px 28px rgb(0 0 0 / 0.28); animation: arrive 0.45s ease-out; }
+#session .cards li:not(:first-child) { opacity: 0.72; }
+#session .cards .label { color: #7a6250; }
+#session .cards .better { color: #17653b; font-size: 1.2rem; }
+@keyframes arrive { from { opacity: 0; transform: translateX(2rem); } }
+#session footer { position: absolute; inset: auto 0 0; padding: 0 1rem 1.1rem; display: grid; gap: 0.8rem; justify-items: center; pointer-events: none; }
+#session footer > * { pointer-events: auto; }
+#subtitles { max-width: min(46rem, 100%); max-height: 34vh; overflow-y: auto; text-align: center; border-radius: 16px; background: rgb(28 20 15 / 0.78); backdrop-filter: blur(12px); }
+#subtitles p { margin: 0; padding: 0.55rem 1.2rem; }
+#subtitles p + p { padding-top: 0; color: #f3d9b5; }
+#french { font-size: 1.35rem; }
+#dock { display: flex; align-items: center; justify-content: center; gap: 0.75rem; }
+.listen { display: flex; gap: 0.5rem; }
+.listen button { white-space: nowrap; }
+kbd { font: inherit; font-size: 0.78em; font-weight: 600; margin-left: 0.2rem; padding: 0.05em 0.45em; border: 1px solid currentColor; border-bottom-width: 2px; border-radius: 5px; opacity: 0.75; }
+#session #talk {
+  position: relative; display: flex; align-items: center; gap: 1rem; width: 22rem; min-height: 76px; padding: 0.6rem 1.5rem; text-align: left;
+  touch-action: none; user-select: none; -webkit-user-select: none; background: rgb(28 20 15 / 0.8);
+}
+#talk strong { display: block; font-size: 1.15rem; }
+#hint { display: block; font-size: 0.95rem; opacity: 0.88; min-height: 1.4em; }
+#hint kbd { opacity: 1; margin: 0 0.15rem; padding-inline: 0.8em; background: rgb(255 255 255 / 0.16); }
+[data-state="yours"] #talk { background: var(--accent) !important; border-color: #ffdca4 !important; color: #2a1a0c !important; animation: invite 2.2s infinite; }
+[data-state="listening"] #talk { background: #b3261e !important; border-color: #ff9d94 !important; }
+@keyframes invite { 50% { box-shadow: 0 0 0 12px rgb(240 180 92 / 0.22); } }
+/* Five bars that show who is talking: they follow the student's voice, wave while she speaks, and hop while she thinks. */
+.sign { flex: none; display: flex; align-items: center; justify-content: center; gap: 4px; width: 40px; height: 40px; }
+.sign i { width: 5px; height: 6px; border-radius: 3px; background: currentColor; transition: height 0.08s; }
+[data-state="listening"] .sign i { height: calc(6px + 34px * var(--level, 0) * var(--part)); }
+.sign i:nth-child(1), .sign i:nth-child(5) { --part: 0.45; }
+.sign i:nth-child(2), .sign i:nth-child(4) { --part: 0.75; }
+.sign i:nth-child(3) { --part: 1; }
+[data-state="speaking"] .sign i { animation: talk 0.9s infinite ease-in-out alternate; }
+[data-state="thinking"] .sign i, [data-state="loading"] .sign i { animation: hop 1.1s infinite; }
+.sign i:nth-child(2) { animation-delay: -0.55s !important; } .sign i:nth-child(3) { animation-delay: -0.2s !important; }
+.sign i:nth-child(4) { animation-delay: -0.75s !important; } .sign i:nth-child(5) { animation-delay: -0.35s !important; }
+@keyframes talk { from { height: 6px; } to { height: 28px; } }
+@keyframes hop { 0%, 60%, 100% { opacity: 0.35; } 30% { opacity: 1; } }
+@media (max-width: 62rem) {
+  #dock { display: grid; grid-template-columns: auto auto; }
+  #dock #talk { order: -1; grid-column: 1 / -1; justify-self: center; width: min(24rem, 100%); }
+  #corrections { bottom: 13rem; }
+}
+@media (max-width: 40rem) {
+  #session header { gap: 0.4rem; padding: 0.6rem; }
+  #sound input { width: 3.5rem; }
+  #corrections { top: 4.2rem; right: 0.6rem; left: 0.6rem; width: auto; bottom: auto; max-height: 28vh; }
+  #session .cards li:not(:first-child) { display: none; }
+  .listen button { padding-inline: 0.7rem; }
+  .listen kbd { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { #session * { animation: none !important; transition: none !important; } }

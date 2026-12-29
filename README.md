@@ -2,7 +2,7 @@
 
 A personal app for practising spoken French with an AI teacher. The plan is in [docs/PLAN.md](docs/PLAN.md).
 
-**Status: milestone 4.** Camille coaches you along a path of 20 short units, starting with "Bonjour". She remembers
+**Status: milestone 7.** Camille sits across from you in a café. She coaches you along a path of 20 short units, starting with "Bonjour". She remembers
 what you know, brings phrases back just before you would forget them, and sets the pace from how you are doing. You can also talk freely with her, chat by text and do typing exercises.
 
 ## Set up (Windows)
@@ -28,7 +28,10 @@ npm run dev
 ```
 
 Open http://localhost:5173 in Chrome or Edge, sign in with the passphrase from `.dev.vars`, and press **Start today's lesson**.
-Hold the blue button or the space bar while you speak.
+**Hold the space bar while you speak, and let go when you have finished.** You can also hold the big button.
+
+In a lesson, that button shows whose turn it is: yellow is yours, red means she is listening. Other keys: **R** plays her
+last words again, **S** plays them slower, **W** shows the words, and **E** shows the English. The slider sets the café sound.
 
 To try the page without a key or any cost, open http://localhost:5173/?mock. She answers with a buzz.
 
@@ -80,6 +83,15 @@ means saying it out loud.
 Progress is saved in the `data` folder on this PC. Git ignores it, so **it is not backed up**. To back it up, stop the
 server and copy the folder. To start again from zero, stop the server and rename it.
 
+## Milestone 7 test (PC)
+
+1. Start a lesson and leave the mouse alone. Can you do all of it with the space bar?
+2. Can you always tell whose turn it is without reading?
+3. Set the café sound with the slider. It goes silent while you hold the space bar, so that the microphone does not pick it up.
+4. Watch her wrists and hands during longer explanations. Do they bend naturally, and rest on the table without sliding?
+   Her hair should swing clearly when she nods or turns, and shine along its strands.
+5. Try a small window and full screen (F11).
+
 ## Milestone 4 test (PC)
 
 1. **Typing exercises:** try a wrong answer, and one without its accents. Use the accent buttons.
@@ -116,6 +128,12 @@ Google closes the session after 2 minutes of silence, and sessions last 15 minut
 - `src/voice/`: the voice provider interface and its Gemini version
 - `src/audio/`: microphone and playback
 - `src/avatar.ts`, `public/avatars/`: the avatar, swappable through `avatar.json`. [docs/AVATAR.md](docs/AVATAR.md) explains how to make your own
+- `src/place.ts`, `src/stage.ts`, `public/places/`: where she sits. [docs/PLACES.md](docs/PLACES.md) explains how places are made
+- `src/ambience.ts`: the background sound
+- `src/forearms.ts`: spreads the turn of her forearms, so that her wrists do not twist
+- `src/strands.ts`: lights her hair as strands, with the model Epic published for Unreal. It needs a converted MetaHuman, because it uses a map of strand directions
+- `src/hair.ts`, `src/locks.ts`: hangs her hair on soft locks that swing. It works for any avatar whose hair part has "hair" in its name
+- `tools/places/`: the Blender scripts that build a place
 - `tools/avatar/`: checks avatars and converts them for the app
 - `src/lesson.ts`: the transcript, and the notes that keep her up to date once old audio is dropped
 - `src/listen.ts`: turns the listening check into cards

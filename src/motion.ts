@@ -56,6 +56,8 @@ export class Motion {
 
   constructor(private readonly random: () => number = Math.random) {}
 
+  sitAt(table: number) { this.hands.sitAt(table); }
+
   /** The student's voice, so that she can nod when they pause. */
   hear(pcm: Int16Array, rate = 16000) {
     let sum = 0;

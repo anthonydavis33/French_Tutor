@@ -2,13 +2,14 @@ import type { Avatar } from "./avatar";
 import "./style.css";
 import { Mic } from "./audio/mic";
 import { Player } from "./audio/player";
+import { Ambience } from "./ambience";
 import { CostMeter, median } from "./cost";
 import { LessonLog } from "./lesson";
 import { toWav } from "./audio/wav";
 import type { Home } from "../worker/store";
 import { showHome, showRecap, type Recap } from "./home";
 import { setUpPractice } from "./practice";
-import { $, correctionCard, mocked, post, show, today } from "./ui";
+import { $, correctionCard, make, mocked, post, show, today } from "./ui";
 import { Pace, type Kind } from "./pace";
 import { cardFor, noteFor, type Heard } from "./listen";
 import { GeminiVoice, toBase64 } from "./voice/gemini";
@@ -26,6 +27,7 @@ interface Running {
   goodbye?: boolean; // she has started saying goodbye
   lastReply: Int16Array[]; // her latest turn, kept for replay
   avatar?: Avatar;
+  ambience?: Ambience;
   startedAt: number;
   latencies: number[];
   frames: number[];
@@ -45,7 +47,22 @@ let checking = 0;         // number of the listening check in progress, 0 when t
 let checks = 0;
 let dropOldReply = false; // the student interrupted, so ignore the rest of that reply
 
-const status = (text: string) => { $("status").textContent = text; };
+type State = "loading" | "yours" | "listening" | "thinking" | "speaking";
+const SIGNS: Record<State, [title: string, hint: string]> = {
+  loading: ["One moment…", ""],
+  yours: ["Your turn", "Hold [Space] and speak"],
+  listening: ["Listening…", "Let go when you have finished"],
+  thinking: ["Thinking…", ""],
+  speaking: ["Camille is speaking", "Hold [Space] to answer"],
+};
+/** Shows whose turn it is. The colour, the bars and the words of the big button all follow from the state. */
+function status(state: State, title = SIGNS[state][0], hint = SIGNS[state][1]) {
+  $("session").dataset.state = state;
+  $("status").textContent = title;
+  $("status-live").textContent = title;
+  $("hint").replaceChildren(...hint.split(/(\[\w+\])/).map((part) => (part.startsWith("[") ? make("kbd", part.slice(1, -1)) : part)));
+}
+const PLACE = "cafe";
 
 let home: Home | undefined;
 
@@ -119,7 +136,7 @@ async function showEnglish() {
 function addCard({ said, better, reason }: Correction) {
   running?.corrections.push({ said, better, reason });
   $("cards").prepend(correctionCard({ said, better, reason }));
-  $("cards-heading").hidden = false;
+  $("corrections").scrollTop = 0;
 }
 
 /** Sends her short written notes, because old audio is dropped to keep the cost down. */
@@ -140,8 +157,8 @@ async function refreshNotes(session: Running) {
 
 function replay(speed: number) {
   if (!running?.lastReply.length || holding || replyOpen || releasedAt) return;
-  status(speed < 1 ? "Playing it slowly…" : "Playing it again…");
-  running.player.replay(running.lastReply, speed).catch((error) => { console.error(error); status("Could not replay that."); });
+  status("speaking", speed < 1 ? "Playing it slowly" : "Playing it again");
+  running.player.replay(running.lastReply, speed).catch((error) => { console.error(error); status("yours", "Could not replay that"); });
 }
 
 async function createVoice(kind: Kind): Promise<{ voice: VoiceProvider; lesson: string }> {
@@ -165,12 +182,12 @@ async function start(kind: Kind) {
   let voice: VoiceProvider | undefined;
   let lesson = "";
   let avatar: Running["avatar"];
+  let ambience: Running["ambience"];
   holding = replyOpen = dropOldReply = false;
   checking = 0;
   newReply = true;
   releasedAt = 0;
   $("cards").replaceChildren();
-  $("cards-heading").hidden = true;
   $("transcript").textContent = "";
   hideSubtitles();
   $("report").textContent = "";
@@ -178,13 +195,23 @@ async function start(kind: Kind) {
   $("recap").hidden = true;
   try {
     show("session");
-    status("Loading…");
+    status("loading", "Finding a table…", "Camille is on her way");
+    const talking = kind === "talk";
+    $("lesson-title").textContent = talking ? "Free conversation" : kind === "short" ? "Two minutes" : home ? home.units[home.unit].title : "Lesson";
     const withAvatar = $<HTMLInputElement>("use-avatar").checked;
     $("avatar").hidden = !withAvatar;
     await Promise.all([
       player.context.resume(),
       mic.open(),
-      withAvatar && import("./avatar").then(async (m) => { avatar = await m.createAvatar($("avatar"), player, () => (holding ? "listening" : releasedAt ? "thinking" : "idle")); })
+      import("./place").then(async (m) => {
+        const place = await m.loadPlace(PLACE).catch((error) => { console.error(error); return undefined; }); // she can do without one
+        if (place) {
+          m.showPicture($("stage"), place);
+          ambience = new Ambience(player.context, `${place.folder}/sound.ogg`, $<HTMLInputElement>("volume").valueAsNumber);
+        }
+        const mood = () => (holding ? "listening" : releasedAt ? "thinking" : "idle");
+        if (withAvatar) avatar = await (await import("./avatar")).createAvatar($("avatar"), player, mood, place);
+      })
         .catch((error) => { console.error(error); $("avatar").hidden = true; }), // carry on with audio only
     ]);
     // Asked for last: the token must be used within a minute, and the mic prompt can take longer.
@@ -194,7 +221,7 @@ async function start(kind: Kind) {
     const yourTurn = () => {
       if (holding || replyOpen || releasedAt) return;
       if (running?.goodbye) return void stop("");
-      status("Your turn. Hold the button and speak.");
+      status("yours");
     };
     player.onIdle = yourTurn;
     await voice.connect({
@@ -213,7 +240,7 @@ async function start(kind: Kind) {
           running?.latencies.push(performance.now() - releasedAt + heardIn);
           releasedAt = 0;
         }
-        status("Camille is speaking. Hold the button to answer.");
+        status("speaking");
       },
       onTranscript(who, text) {
         meter.addTranscript(text);
@@ -235,15 +262,16 @@ async function start(kind: Kind) {
       onUsage(usage) { meter.report(usage); },
       onClose(reason) { if (running) stop(`Session ended: ${reason}`); },
     });
-    running = { voice, player, mic, meter, log, lesson, pace: new Pace(kind), corrections: [], lastReply: [], spoken: [], avatar, startedAt: performance.now(), latencies: [], frames: [], setupMs: NaN };
+    running = { voice, player, mic, meter, log, lesson, pace: new Pace(kind), corrections: [], lastReply: [], spoken: [], avatar, ambience, startedAt: performance.now(), latencies: [], frames: [], setupMs: NaN };
     countFrames(running);
     voice.sendText("[app] The student is ready. Welcome them in English and begin.");
-    status("Camille is about to speak…");
+    status("thinking", "Camille is about to speak");
   } catch (error) {
     voice?.close();
     if (lesson) void post("/api/lesson", { id: lesson, failed: true }).catch(console.error);
     mic.close();
     avatar?.close();
+    ambience?.close();
     player.close();
     const failure = error as Error & { status?: number };
     const signedOut = failure.status === 401;
@@ -263,8 +291,8 @@ function stop(message = "Session ended.") {
   session.voice.close();
   session.mic.close();
   session.avatar?.close();
+  session.ambience?.close();
   session.player.close();
-  $("talk").classList.remove("held");
   show("ready");
   $("notice").textContent = message;
   void saveLesson(session, true)
@@ -273,14 +301,22 @@ function stop(message = "Session ended.") {
     .then(refreshHome).catch(showHomeError);
 }
 
+/** Lets the bars in the button follow the student's voice, so they can see that the microphone works. */
+function showLevel(pcm: Int16Array) {
+  let sum = 0;
+  for (const n of pcm) sum += n * n;
+  const loudness = Math.sqrt(sum / (pcm.length || 1)) / 32768;
+  $("talk").style.setProperty("--level", Math.min(1, Math.sqrt(loudness * 6)).toFixed(2));
+}
+
 function hold() {
   if (!running || holding) return;
   holding = true;
   releasedAt = 0;
-  const { player, voice, mic, spoken, avatar } = running;
-  const record = (pcm: Int16Array) => { spoken.push(pcm); voice.sendAudio(pcm); avatar?.hear(pcm); };
-  $("talk").classList.add("held");
-  status("Listening. Release when you have finished.");
+  const { player, voice, mic, spoken, avatar, ambience } = running;
+  const record = (pcm: Int16Array) => { spoken.push(pcm); voice.sendAudio(pcm); avatar?.hear(pcm); showLevel(pcm); };
+  ambience?.hush(true);
+  status("listening");
   if (checking) { // she has not been told the answer is over yet, so just add to it
     checking = 0;
     mic.start(record);
@@ -326,7 +362,7 @@ async function listenCheck(session: Running, id: number): Promise<Heard | null> 
 
 function notHeard() {
   releasedAt = 0;
-  status("I did not catch that. Hold the button and try again.");
+  status("yours", "I did not catch that", "Hold [Space] and try again");
 }
 
 async function release() {
@@ -342,8 +378,8 @@ async function release() {
     updateText();
   }
   releasedAt = performance.now();
-  $("talk").classList.remove("held");
-  status("Thinking…");
+  session.ambience?.hush(false);
+  status("thinking");
   const id = (checking = ++checks);
   const heard = await listenCheck(session, id).catch((error) => { console.error(error); return null; });
   if (running !== session || checking !== id) return; // ended, or the button was pressed again
@@ -445,11 +481,20 @@ $("show-french").addEventListener("click", () => {
 $("show-english").addEventListener("click", () => void showEnglish());
 $("copy").addEventListener("click", () => void navigator.clipboard.writeText($("report").textContent ?? ""));
 
+const volume = $<HTMLInputElement>("volume");
+volume.value = localStorage.getItem("volume") ?? volume.value;
+volume.addEventListener("input", () => {
+  localStorage.setItem("volume", volume.value);
+  if (running?.ambience) running.ambience.volume = volume.valueAsNumber;
+});
+
 const talk = $("talk");
 talk.addEventListener("pointerdown", (event) => { talk.setPointerCapture(event.pointerId); hold(); });
 for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) talk.addEventListener(type, release);
 talk.addEventListener("contextmenu", (event) => event.preventDefault());
+const KEYS: Record<string, string> = { r: "replay", s: "slower", w: "show-french", e: "show-english" };
 window.addEventListener("keydown", (event) => {
+  if (running && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) $(KEYS[event.key.toLowerCase()] ?? "")?.click();
   if (event.code !== "Space" || !running) return;
   event.preventDefault();
   if (!event.repeat) hold();

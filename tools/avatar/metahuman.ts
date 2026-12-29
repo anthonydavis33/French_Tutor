@@ -12,13 +12,14 @@ interface Sidecar {
     textures: { alpha?: string };
   }[];
 }
-const HAIR_DARKER = 0.4; // hair shades itself in Unreal, which web materials do not do
+const HAIR_DARKER = 0.4; // for hair without strand directions, which the app cannot light as hair
 const LASH_DARKER = 0.1;
 const toSrgb = (n: number) => 255 * (n <= 0.0031308 ? n * 12.92 : 1.055 * n ** (1 / 2.4) - 0.055);
 
 /**
  * Gives hair, brows and lashes their transparency back. Unreal keeps it in a separate strand map, which the export leaves
- * beside the GLB: red is the strand itself, and blue varies from strand to strand.
+ * beside the GLB: red is the strand itself, green how deep it lies, and blue varies from strand to strand.
+ * A second map holds the direction of every strand. With it, src/strands.ts can light her hair the way Unreal does.
  */
 export async function restoreHair(document: Document, input: string): Promise<string[]> {
   const folder = dirname(input);
@@ -33,10 +34,13 @@ export async function restoreHair(document: Document, input: string): Promise<st
     const { data, info } = await sharp(map).resize(2048, 2048, { fit: "inside", withoutEnlargement: true }).raw().toBuffer({ resolveWithObject: true });
     const isHair = /^Hair_/.test(material_name);
     const isBrow = /^Eyebrows_/.test(material_name);
+    const directions = isHair && [folder, join(folder, "../01-glb")].map((place) => join(place, "textures", `${params.alpha_stem?.replace(/_Attribute$/, "_Tangent")}.png`)).find(existsSync);
     const out = Buffer.alloc(info.width * info.height * 4);
     for (let i = 0; i < info.width * info.height; i++) {
       const strand = info.channels > 2 ? 0.7 + (0.6 * data[i * info.channels + 2]) / 255 : 1;
-      for (let c = 0; c < 3; c++) out[i * 4 + c] = Math.min(255, toSrgb(params.base_color[c] * (isHair || isBrow ? HAIR_DARKER : LASH_DARKER) * strand));
+      // The colour itself goes into the material, so that this map only says how strands differ.
+      const nearer = directions ? 1 - (0.65 * data[i * info.channels + 1]) / 255 : 1;
+      for (let c = 0; c < 3; c++) out[i * 4 + c] = Math.min(255, directions ? toSrgb((strand / 1.3) * nearer) : toSrgb(params.base_color[c] * (isHair || isBrow ? HAIR_DARKER : LASH_DARKER) * strand));
       out[i * 4 + 3] = Math.min(255, data[i * info.channels] * (isBrow ? 2 : 1)); // fine brow hairs fade away when small
     }
     const image = await sharp(out, { raw: { width: info.width, height: info.height, channels: 4 } }).png().toBuffer();
@@ -44,10 +48,31 @@ export async function restoreHair(document: Document, input: string): Promise<st
       .setBaseColorFactor([1, 1, 1, 1]).setDoubleSided(true).setRoughnessFactor(0.8) // less shine, which looks grey
       // Hair overlaps itself, so it needs hard edges to sort correctly. Brows and lashes are one layer and can be soft.
       .setAlphaMode(isHair ? "MASK" : "BLEND").setAlphaCutoff(isHair ? 0.3 : 0.5);
+    if (directions) { // 1.5, because the map is about a third darker than white
+      const image = await sharp(directions).removeAlpha().webp({ lossless: true }).toBuffer();
+      material.setNormalTexture(document.createTexture(`${ORIGINAL}${material_name}_directions`).setImage(new Uint8Array(image)).setMimeType("image/webp"))
+        .setBaseColorFactor([...strandColour(folder, material_name, params.base_color).map((n) => Math.min(1, n * 1.5)), 1] as [number, number, number, number])
+        .setExtras({ strands: true });
+    } else if (isHair) notes.push("No map of strand directions, so her hair is lit like cloth.");
     if (!isHair && !isBrow) material.setExtension("KHR_materials_specular", matte); // lashes catch the light and look grey
     notes.push(`Restored the transparency of ${face_slot ?? (isHair ? "her hair" : "her eyebrows")}.`);
   }
   return notes;
+}
+
+/**
+ * The colour of one strand, which is much darker than hair looks, because light passes many strands on its way. From the melanin
+ * and redness chosen in Unreal, with the formula of Chiang and others (Disney, 2016). Without those, from how the hair should look.
+ */
+export function strandColour(folder: string, name: string, looks: number[]): number[] {
+  const file = join(folder, "../01-glb/mh_manifest.json");
+  const style = name.match(/^(Hair_.+?)_CardsMesh/)?.[1];
+  const materials: Record<string, { scalars?: Record<string, number> }> = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).groom_materials ?? {} : {};
+  const { hairMelanin, hairRedness = 0 } = Object.entries(materials).find(([key, { scalars }]) => style && key.includes(style) && scalars?.hairMelanin !== undefined)?.[1].scalars ?? {};
+  if (hairMelanin === undefined) return looks.slice(0, 3).map((n) => n * n);
+  const amount = -Math.log(Math.max(1 - hairMelanin, 1e-4));
+  const [brown, red] = [amount * (1 - hairRedness), amount * hairRedness];
+  return [[0.506, 0.343], [0.841, 0.733], [1.653, 1.924]].map(([b, r]) => Math.exp(-5.89 * Math.sqrt(brown * b + red * r)));
 }
 
 /**

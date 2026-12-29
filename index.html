@@ -76,23 +76,40 @@
         </details>
       </section>
 
-      <section id="session" hidden>
-        <div id="avatar"></div>
-        <p id="status" role="status"></p>
-        <button id="talk" class="primary">Hold to talk</button>
-        <div class="listen">
-          <button id="replay">Replay</button>
-          <button id="slower">Replay slower</button>
-          <button id="show-french">Show words</button>
-          <button id="show-english" disabled>Show English</button>
-        </div>
-        <div id="subtitles" aria-live="polite">
-          <p id="french" hidden></p>
-          <p id="english" lang="en" hidden></p>
-        </div>
-        <h2 id="cards-heading" hidden>Corrections</h2>
-        <ul id="cards" class="cards"></ul>
-        <button id="end">End lesson</button>
+      <section id="session" hidden data-state="loading">
+        <div id="stage"><div id="avatar"></div></div>
+        <header>
+          <p id="lesson-title"></p>
+          <label id="sound" title="Café sound">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" /></svg>
+            <input id="volume" type="range" min="0" max="1" step="0.05" value="0.5" aria-label="Café sound" />
+          </label>
+          <button id="end">End lesson</button>
+        </header>
+        <aside id="corrections" aria-label="Corrections">
+          <ul id="cards" class="cards"></ul>
+        </aside>
+        <footer>
+          <div id="subtitles" aria-live="polite">
+            <p id="french" hidden></p>
+            <p id="english" lang="en" hidden></p>
+          </div>
+          <div id="dock">
+            <div class="listen">
+              <button id="replay">Again <kbd>R</kbd></button>
+              <button id="slower">Slower <kbd>S</kbd></button>
+            </div>
+            <button id="talk">
+              <span class="sign" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+              <span><strong id="status"></strong><span id="hint"></span></span>
+            </button>
+            <div class="listen">
+              <button id="show-french">Words <kbd>W</kbd></button>
+              <button id="show-english" disabled>English <kbd>E</kbd></button>
+            </div>
+          </div>
+          <p id="status-live" class="unseen" role="status"></p>
+        </footer>
       </section>
 
       <section id="typing" hidden>
@@ -122,11 +139,11 @@
         <button id="chat-end">Back</button>
       </section>
 
-      <details>
+      <details class="outside">
         <summary>Transcript</summary>
         <pre id="transcript"></pre>
       </details>
-      <details>
+      <details class="outside">
         <summary>Measurements</summary>
         <pre id="report"></pre>
         <button id="copy">Copy</button>

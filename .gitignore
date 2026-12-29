@@ -6,3 +6,4 @@ dist/
 *.local
 public/avatars/*.local.*
 /data/
+__pycache__/

@@ -7,12 +7,12 @@ export type Quat = [number, number, number, number];
 /** Places are for an arm of 0.5 m from shoulder to wrist and are scaled to hers. x counts outwards on either side. */
 export interface Hand { at: Vec; /** Where the fingers point. */ fingers: Vec; /** Where the palm faces. */ palm: Vec; /** 0 flat to 1 fist. */ curl: number; /** Thumb and forefinger together, 0 to 1. */ pinch: number }
 
-const add = (a: Vec, b: Vec, k = 1): Vec => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
-const scale = (a: Vec, k: number): Vec => [a[0] * k, a[1] * k, a[2] * k];
-const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const size = (a: Vec) => Math.hypot(...a);
-const unit = (a: Vec): Vec => scale(a, 1 / (size(a) || 1));
+export const add = (a: Vec, b: Vec, k = 1): Vec => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+export const scale = (a: Vec, k: number): Vec => [a[0] * k, a[1] * k, a[2] * k];
+export const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const size = (a: Vec) => Math.hypot(...a);
+export const unit = (a: Vec): Vec => scale(a, 1 / (size(a) || 1));
 /** The part of `a` that is square to `b`, with length 1. */
 const square = (a: Vec, b: Vec): Vec => unit(add(a, b, -dot(a, b)));
 
@@ -35,31 +35,86 @@ function facing(y: Vec, z: Vec): Quat {
 
 export interface Arm { side: 1 | -1; /** Where the upper arm begins. */ shoulder: Vec; upper: number; fore: number }
 
-/** Rotations of the upper arm, forearm and hand, each as seen from the chest. */
-export function reach({ side, shoulder, upper, fore }: Arm, hand: Hand): { arm: Quat; foreArm: Quat; hand: Quat; elbow: Vec; wrist: Vec } {
+/** A round table, seen from between her shoulders, in metres. */
+export interface Table { height: number; /** Where its edge is closest to her. */ edge: number; radius: number }
+const THICK = [0.052, 0.036]; // from the middle of the forearm to its skin, at the elbow and at the wrist
+const BEND = 1.15, SIDEWAYS = 0.4; // radians that a relaxed wrist goes up or down, and to the side
+
+/**
+ * Rotations of the upper arm, forearm and hand, each as seen from the chest. `twist` is how far the hand turns around the
+ * forearm. The skin has to spread it from the elbow to the wrist, as the two bones of a real forearm do.
+ */
+export function reach({ side, shoulder, upper, fore }: Arm, hand: Hand, table?: Table): { arm: Quat; foreArm: Quat; twist: number; hand: Quat; elbow: Vec; wrist: Vec } {
   const outward = ([x, y, z]: Vec): Vec => [x * side, y, z];
   const total = upper + fore;
   const wanted = add(scale(outward(hand.at), total / 0.5), shoulder, -1);
   const far = Math.min(total * 0.98, Math.max(Math.abs(upper - fore) + 0.05 * total, size(wanted)));
   const to = unit(wanted);
-  // The elbow hangs down, a little out from the body and behind the hand.
-  const pole = square(outward([0.45, -1, -0.35]), to);
-  const along = (upper ** 2 + far ** 2 - fore ** 2) / (2 * far);
-  const elbow = add(scale(to, along), pole, Math.sqrt(Math.max(0, upper ** 2 - along ** 2)));
   const wrist = scale(to, far);
+  // The elbow hangs down, a little out from the body and behind the hand. Over a table it swings out until the forearm clears it.
+  const hanging = square(outward([0.45, -1, -0.35]), to);
+  const swing = cross(to, hanging);
+  const turn = Math.sign(dot(swing, outward([1, 0.4, 0]))) || 1;
+  const along = (upper ** 2 + far ** 2 - fore ** 2) / (2 * far);
+  const bent = Math.sqrt(Math.max(0, upper ** 2 - along ** 2));
+  const elbowAt = (angle: number) => add(scale(to, along), add(scale(hanging, Math.cos(angle)), swing, Math.sin(angle) * turn), bent);
+  let angle = 0;
+  if (table) {
+    const most = 1.1; // further out looks like she is pushing herself up
+    const blocked = (a: number) => sinks(add(shoulder, elbowAt(a)), add(shoulder, wrist), table);
+    if (blocked(0) > 0) {
+      let [low, high] = [0, most];
+      for (let i = 0; i < 12; i++) { const middle = (low + high) / 2; if (blocked(middle) > 0) low = middle; else high = middle; }
+      angle = high;
+    }
+  }
+  const elbow = elbowAt(angle);
   const [up, front] = [unit(elbow), unit(add(wrist, elbow, -1))];
   const hinge = scale(unit(cross(up, front)), side); // elbows bend around z, in opposite directions left and right
-  const straight = facing(front, square(hinge, front));
+  const foreArm = facing(front, square(hinge, front));
   const fingers = unit(outward(hand.fingers));
-  const held = facing(fingers, square(outward(hand.palm), fingers));
-  // Turning the palm happens along the whole forearm, not only at the wrist.
-  const [, y, , w] = times(conjugate(straight), held);
+  const [, y, , w] = times(conjugate(foreArm), facing(fingers, square(outward(hand.palm), fingers)));
   let twist = 2 * Math.atan2(y, w);
   if (twist > Math.PI) twist -= 2 * Math.PI;
   if (twist < -Math.PI) twist += 2 * Math.PI;
-  const foreArm = times(straight, [0, Math.sin(twist * 0.3), 0, Math.cos(twist * 0.3)]);
-  return { arm: facing(up, square(hinge, up)), foreArm, hand: held, elbow: add(shoulder, elbow), wrist: add(shoulder, wrist) };
+  // What is left after the turn is the bend of the wrist. Keep it within what a wrist can do.
+  const turned = times(foreArm, about(1, twist));
+  const [a, b, c] = rotate(conjugate(turned), fingers);
+  const bend = soft(Math.atan2(c, b), BEND), lean = soft(Math.atan2(a, Math.hypot(b, c)), SIDEWAYS);
+  const held = times(turned, times(about(0, bend), about(2, -lean)));
+  return { arm: facing(up, square(hinge, up)), foreArm, twist, hand: held, elbow: add(shoulder, elbow), wrist: add(shoulder, wrist) };
 }
+
+/** Points around the hand: across it, along the fingers, out of the palm. In metres from the wrist, for a hand of usual size. */
+const OUTLINE: Vec[] = [[0, 0, 0.026], [0, 0, -0.026], [0.03, 0, 0], [-0.03, 0, 0], [0.045, 0.085, 0.012], [-0.045, 0.085, 0.012], [0.04, 0.085, -0.014], [-0.04, 0.085, -0.014]];
+/** How far the lowest part of a hand is below its wrist: a flat hand needs little room above a table, one on its edge needs more. */
+export function drop({ fingers, palm, curl }: Pick<Hand, "fingers" | "palm" | "curl">): number {
+  const along = unit(fingers), out = square(palm, along), across = cross(along, out);
+  const tips: Vec[] = [-0.03, 0.03].map((x) => [x, 0.17 - 0.09 * curl, 0.02 + 0.17 * curl]);
+  tips.push([-0.055, 0.112, 0.026 + 0.1 * Math.sin(0.4 * relaxed(curl))]); // the thumb
+  return Math.max(...[...OUTLINE, ...tips].map(([x, y, z]) => -(across[1] * x + along[1] * y + out[1] * z)));
+}
+
+/** How deep the forearm goes into the table, in metres. Below zero it is clear. */
+function sinks(elbow: Vec, wrist: Vec, { height, edge, radius }: Table): number {
+  let worst = -1;
+  const atWrist = Math.min(THICK[1], wrist[1] - height - 0.003); // the hand itself decides how low the wrist may lie
+  for (let i = 0; i <= 10; i++) {
+    const [x, y, z] = add(elbow, add(wrist, elbow, -1), i / 10);
+    const inside = radius - Math.hypot(x, z - edge - radius); // fades in at the edge, so that the elbow never jumps
+    if (inside > -0.05) worst = Math.max(worst, height + THICK[0] + (atWrist - THICK[0]) * (i / 10) - y - Math.max(0, -inside));
+  }
+  return worst;
+}
+/** Follows n, but gives way towards the end and never passes `most`. */
+const soft = (n: number, most: number) => {
+  const free = most * 0.6, over = Math.abs(n) - free;
+  return over <= 0 ? n : Math.sign(n) * (free + (most - free) * Math.tanh(over / (most - free)));
+};
+const about = (axis: number, angle: number): Quat => { const q: Quat = [0, 0, 0, Math.cos(angle / 2)]; q[axis] = Math.sin(angle / 2); return q; };
+
+/** 0 for a hand laid flat, with the thumb beside it, to 1 for a relaxed one, with the thumb in front of the palm. */
+const relaxed = (curl: number) => Math.min(1, curl / 0.2);
 
 /** Finger joints as x, y and z angles. The thumb and forefinger meet when she pinches. */
 export function fingerAngles(side: 1 | -1, { curl, pinch }: Hand): Record<string, Vec> {
@@ -67,18 +122,17 @@ export function fingerAngles(side: 1 | -1, { curl, pinch }: Hand): Record<string
   const mix = (a: Vec, b: Vec): Vec => add(a, add(b, a, -1), pinch);
   const set = (name: string, [x, y, z]: Vec) => { out[name] = [x, y * side, z * side]; };
   ["Index", "Middle", "Ring", "Pinky"].forEach((name, i) => {
-    const bend = 0.12 + i * 0.05 + curl * (0.9 + i * 0.08);
+    const bend = (0.12 + i * 0.05) * (0.35 + 0.65 * relaxed(curl)) + curl * (0.9 + i * 0.08);
     const fan = (1 - curl) * [0.07, 0, -0.06, -0.14][i];
     const open: Vec[] = [[bend, 0, -fan], [bend * 1.15, 0, 0], [bend * 0.7, 0, 0]];
     const touch: Vec[] = [[0.8, -0.086, -0.091], [1.12, -0.046, -0.074], [0.56, -0.013, -0.043]];
     open.forEach((angles, n) => set(`${name}${n + 1}`, i ? angles : mix(angles, touch[n])));
   });
-  set("Thumb1", mix([0.4, 0, 0.4], [0.7, 0.445, 0.9]));
+  set("Thumb1", mix([0.4 * relaxed(curl), 0, 0.4], [0.7, 0.445, 0.9]));
   set("Thumb2", mix([0, 0, -0.2 - curl * 0.4], [-0.31, -0.04, -0.94]));
   set("Thumb3", mix([0, 0, -curl * 0.4], [-0.37, 0.024, -0.39]));
   return out;
 }
 export const fromAngles = ([x, y, z]: Vec): Quat => {
-  const about = (axis: number, angle: number) => { const q: Quat = [0, 0, 0, Math.cos(angle / 2)]; q[axis] = Math.sin(angle / 2); return q; };
   return times(times(about(0, x), about(1, y)), about(2, z));
 };
