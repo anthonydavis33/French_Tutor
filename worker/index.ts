@@ -10,6 +10,7 @@ export interface Env {
   APP_PASSPHRASE: string;
   LOGIN_LIMIT: Limiter;
   TOKEN_LIMIT: Limiter;
+  ASSETS: { fetch(request: Request): Promise<Response> };
 }
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -28,6 +29,10 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
 
   if (url.pathname === "/api/session" && request.method === "GET") {
     return json({ signedIn: await hasSession(request, env.APP_PASSPHRASE) });
+  }
+  // Some avatars may not be redistributed, so only the owner can download them.
+  if (url.pathname.startsWith("/avatars/")) {
+    return (await hasSession(request, env.APP_PASSPHRASE)) ? env.ASSETS.fetch(request) : json({ error: "Sign in first." }, 401);
   }
   if (request.method !== "POST") return json({ error: "Not found" }, 404);
   if (request.headers.get("Origin") !== url.origin) return json({ error: "Wrong origin" }, 403);

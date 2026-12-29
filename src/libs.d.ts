@@ -4,6 +4,7 @@ declare module "@met4citizen/talkinghead" {
     constructor(node: HTMLElement, options: Record<string, unknown>);
     opt: { update: ((dt: number) => void) | null };
     mtAvatar: Record<string, object | undefined>;
+    scene: { environmentIntensity: number };
     showAvatar(avatar: Record<string, unknown>): Promise<void>;
     lookAtCamera(ms: number): void;
     stop(): void;

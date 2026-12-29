@@ -6,7 +6,8 @@ const ORIGIN = "https://tutor.example";
 const PASS = "test-passphrase-long-enough";
 const limiter = (success = true) => ({ limit: vi.fn(async () => ({ success })) });
 const env = (extra: Partial<Env> = {}): Env => ({
-  GEMINI_API_KEY: "secret-key", APP_PASSPHRASE: PASS, LOGIN_LIMIT: limiter(), TOKEN_LIMIT: limiter(), ...extra,
+  GEMINI_API_KEY: "secret-key", APP_PASSPHRASE: PASS, LOGIN_LIMIT: limiter(), TOKEN_LIMIT: limiter(),
+  ASSETS: { fetch: vi.fn(async () => new Response("glb")) }, ...extra,
 });
 const post = (path: string, body: unknown = {}, headers: Record<string, string> = {}) =>
   new Request(ORIGIN + path, { method: "POST", body: JSON.stringify(body), headers: { Origin: ORIGIN, ...headers } });
@@ -46,6 +47,16 @@ describe("session cookie", () => {
   it("rejects an edited expiry", async () => {
     const cookie = (await createSessionCookie(PASS, 0)).split(";")[0];
     expect(await hasSession(request(cookie.replace(/=\d+/, "=99999999999999")), PASS, 1000)).toBe(false);
+  });
+});
+
+describe("avatar files", () => {
+  const get = (headers = {}) => new Request(`${ORIGIN}/avatars/avaturn.local.glb`, { headers });
+  it("are only served after signing in", async () => {
+    const refused = env();
+    expect((await handle(get(), refused)).status).toBe(401);
+    expect(refused.ASSETS.fetch).not.toHaveBeenCalled();
+    expect(await (await handle(get(await signedIn()), env())).text()).toBe("glb");
   });
 });
 

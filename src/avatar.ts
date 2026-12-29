@@ -6,9 +6,19 @@ import type { Player } from "./audio/player";
 
 const LIP_SYNC_HEAD_START_S = 0.08; // HeadAudio needs 50 to 100 ms
 
-/** Loads the avatar named in avatar.json and drives its mouth from the player's audio. */
+/** avatar.local.json is for avatars that must not be committed. It wins over avatar.json when it exists. */
+async function avatarConfig(): Promise<Record<string, unknown>> {
+  for (const name of ["avatar.local.json", "avatar.json"]) {
+    const response = await fetch(`/avatars/${name}`);
+    // A missing file can come back as the app's HTML page, so check the type too.
+    if (response.ok && response.headers.get("Content-Type")?.includes("json")) return response.json();
+  }
+  throw new Error("No avatar configuration found");
+}
+
+/** Loads the configured avatar and drives its mouth from the player's audio. */
 export async function createAvatar(element: HTMLElement, player: Player): Promise<{ close(): void }> {
-  const config = await (await fetch("/avatars/avatar.json")).json();
+  const config = await avatarConfig();
   const head = new TalkingHead(element, {
     audioCtx: player.context,
     lipsyncModules: [],
@@ -18,12 +28,14 @@ export async function createAvatar(element: HTMLElement, player: Player): Promis
     avatarSpeakingEyeContact: 0.9,
     avatarIdleHeadMove: 0.3,
     avatarSpeakingHeadMove: 0.4,
-    lightAmbientIntensity: 1.2,
-    lightDirectIntensity: 8,
+    lightAmbientIntensity: 0.3,
+    lightDirectColor: 0xfff0e0,
+    lightDirectIntensity: 5,
     cameraRotateEnable: false,
-    modelPixelRatio: Math.min(1, 2 / window.devicePixelRatio), // phones report 3 or more
+    modelPixelRatio: 2 / window.devicePixelRatio, // always 2x: sharper on a PC, capped on phones
     avatarMute: true,
   });
+  head.scene.environmentIntensity = 0.55; // the default washes out skin
   await head.showAvatar(config);
 
   await player.context.audioWorklet.addModule(workletUrl);
