@@ -58,7 +58,9 @@ const weekday = (new Date().getDay() + 6) % 7;
 
 /** A student in the middle of unit 4. */
 export const MOCK_HOME: Home = {
-  started: true, stories: true, unit: 3, review: 5, fresh: ["un café"], goal: 4, cap: 25, spent: 6.4, memory: "Learns French for a trip to Lyon.",
+  started: true, stories: true, unit: 3, offer: 8,
+  levels: [{ day: day(0), step: 2, understood: [2, 3], spoke: [4, 5] }, { day: day(-30), step: 1, understood: [1, 2], spoke: [1, 3] }],
+  review: 5, fresh: ["un café"], goal: 4, cap: 25, spent: 6.4, memory: "Learns French for a trip to Lyon.",
   week: Array.from({ length: 7 }, (_, i) => ({ day: day(i - weekday), done: i < weekday && i !== 1 })),
   units: PATH.map(({ title, phrases }, u) => ({
     title,
@@ -66,7 +68,7 @@ export const MOCK_HOME: Home = {
   })),
 };
 
-export const MOCK_RECAP: Recap = { introduced: ["un café"], recalled: ["Ça va ?", "Merci !"], repeated: ["Et vous ?"], learned: ["Enchanté !"], counted: true,
+export const MOCK_RECAP: Recap = { introduced: ["un café"], recalled: ["Ça va ?", "Merci !"], repeated: ["Et vous ?"], learned: ["Enchanté !"], counted: true, test: "ready",
   story: {
     title: "Le chat de Paul",
     lines: [{ french: "Paul est au café.", english: "Paul is at the café." }, { french: "Il a un petit chat.", english: "He has a little cat." },

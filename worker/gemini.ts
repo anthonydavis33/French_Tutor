@@ -51,7 +51,7 @@ const SHOW_CORRECTION = {
 };
 
 /** The full session setup. Google locks it into the token, so the browser cannot change it. */
-export function sessionSetup(voice: Voice, accent: Accent, prompt: string) {
+export function sessionSetup(voice: Voice, accent: Accent, prompt: string, cards = true) {
   return {
     model: `models/${MODEL}`,
     generationConfig: {
@@ -62,7 +62,7 @@ export function sessionSetup(voice: Voice, accent: Accent, prompt: string) {
       },
     },
     systemInstruction: { parts: [{ text: prompt }] },
-    tools: [{ functionDeclarations: [SHOW_CORRECTION] }],
+    ...(cards ? { tools: [{ functionDeclarations: [SHOW_CORRECTION] }] } : {}),
     // Push-to-talk: the browser marks where each turn starts and ends.
     realtimeInputConfig: { automaticActivityDetection: { disabled: true } },
     inputAudioTranscription: {},
@@ -74,7 +74,7 @@ export function sessionSetup(voice: Voice, accent: Accent, prompt: string) {
 }
 
 export async function mintToken(
-  apiKey: string, voice: Voice, accent: Accent, prompt: string, fetcher: typeof fetch = fetch, now = Date.now(),
+  apiKey: string, voice: Voice, accent: Accent, prompt: string, fetcher: typeof fetch = fetch, now = Date.now(), cards = true,
 ): Promise<string> {
   const response = await fetcher("https://generativelanguage.googleapis.com/v1beta/auth_tokens", {
     method: "POST",
@@ -83,7 +83,7 @@ export async function mintToken(
       uses: 1,
       newSessionExpireTime: new Date(now + 60_000).toISOString(),
       expireTime: new Date(now + SESSION_MINUTES * 60_000).toISOString(),
-      bidiGenerateContentSetup: sessionSetup(voice, accent, prompt),
+      bidiGenerateContentSetup: sessionSetup(voice, accent, prompt, cards),
     }),
   });
   if (!response.ok) {
@@ -198,6 +198,20 @@ const STORY_SCHEMA = {
 export async function tell(apiKey: string, prompt: string, request: string, fetcher: typeof fetch = fetch) {
   const config = { responseMimeType: "application/json", responseSchema: STORY_SCHEMA, maxOutputTokens: 4000, thinkingConfig: { thinkingLevel: "low" } };
   const { text: answer, ...usage } = await askTextModel(apiKey, prompt, [{ role: "user", parts: [{ text: request }] }], config, fetcher, CHAT_MODEL);
+  return { raw: JSON.parse(answer) as unknown, ...usage };
+}
+
+const MARKS_SCHEMA = {
+  type: "OBJECT",
+  properties: { marks: { type: "ARRAY", items: {
+    type: "OBJECT", properties: { id: text, mark: { type: "STRING", enum: ["good", "partly", "bad"] } }, required: ["id", "mark"], propertyOrdering: ["id", "mark"],
+  } } },
+  required: ["marks"],
+};
+/** Marks a level test. The caller turns the marks into a level. */
+export async function judge(apiKey: string, prompt: string, task: string, fetcher: typeof fetch = fetch) {
+  const config = { responseMimeType: "application/json", responseSchema: MARKS_SCHEMA, maxOutputTokens: 4000, thinkingConfig: { thinkingLevel: "low" } };
+  const { text: answer, ...usage } = await askTextModel(apiKey, prompt, [{ role: "user", parts: [{ text: task }] }], config, fetcher, CHAT_MODEL);
   return { raw: JSON.parse(answer) as unknown, ...usage };
 }
 

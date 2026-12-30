@@ -1,11 +1,14 @@
 import type { Home } from "../worker/store";
+import { LEVELS } from "../worker/level";
 import type { Story } from "../worker/story";
 import { canType } from "./practice";
 import { $, make, today } from "./ui";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-export interface Recap { introduced: string[]; recalled: string[]; repeated: string[]; learned: string[]; counted: boolean; /** What she told, to read afterwards. */ story?: Story | null }
+const date = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("en", { day: "numeric", month: "short" });
+
+export interface Recap { introduced: string[]; recalled: string[]; repeated: string[]; learned: string[]; counted: boolean; /** How marking a level test went. */ test?: "ready" | "short" | "failed"; /** What she told, to read afterwards. */ story?: Story | null }
 
 function lessonSummary(home: Home): string {
   const parts = [
@@ -44,6 +47,11 @@ export function showHome(home: Home) {
   topic.replaceChildren(new Option("Camille chooses", ""), ...home.units.slice(0, home.unit + 1).map((u, i) => new Option(u.title, String(i))));
   topic.value = chosen;
   if (topic.selectedIndex < 0) topic.selectedIndex = 0;
+
+  $("start-test").textContent = home.started ? "Test my level" : "Know some French already? Test your level";
+  const latest = home.levels[0];
+  $("last-level").hidden = !latest;
+  if (latest) $("last-level").textContent = `${LEVELS[latest.step].name}, ${date(latest.day)}`;
 
   $("path-count").textContent = `Unit ${home.unit + 1} of ${home.units.length}`;
   $("path").replaceChildren(...home.units.map(({ title, phrases }, i) => {
@@ -107,6 +115,36 @@ function storyText({ title, lines, words }: Story): HTMLElement {
   return box;
 }
 
+/** An empty card at the top of the page. */
+function openCard(title: string, ...content: HTMLElement[]) {
+  const header = make("header");
+  const close = make("button", "Close");
+  close.addEventListener("click", () => { $("recap").hidden = true; });
+  header.append(make("h2", title), close);
+  $("recap").replaceChildren(header, ...content);
+  $("recap").hidden = false;
+  $("notice").textContent = "";
+}
+
+/** The latest test, the ones before it, and an offer to skip units that are too easy. */
+export function showResult(home: Home, skip: () => void) {
+  const [latest, ...earlier] = home.levels;
+  if (!latest) return;
+  const { name, can } = LEVELS[latest.step];
+  const [understood, heard] = latest.understood, [good, spoken] = latest.spoke;
+  const content = [make("p", name, "result"), make("p", can),
+    make("p", `You understood ${understood} of ${plural(heard, "sentence")}, and answered ${good} of ${spoken} well in French. This is an estimate from one short test.`, "label")];
+  if (home.offer !== null) {
+    const buttons = make("div", "", "ends"), go = make("button", `Start at unit ${home.offer + 1}`, "primary"), stay = make("button", `Stay at unit ${home.unit + 1}`);
+    go.addEventListener("click", skip);
+    stay.addEventListener("click", () => { $("recap").hidden = true; });
+    buttons.append(go, stay);
+    content.push(make("p", `You could skip to unit ${home.offer + 1}, "${home.units[home.offer].title}". The phrases you skip still come back for a quick check.`), buttons);
+  } else if (latest.step >= 5) content.push(make("p", "The units may feel easy, so free conversation and stories will suit you best."));
+  if (earlier.length) content.push(make("p", `Before: ${earlier.map((l) => `${LEVELS[l.step].name} (${date(l.day)})`).join(", ")}`, "label"));
+  openCard("Your level", ...content);
+}
+
 /** What the student sees after a lesson. Only good news and what comes next. */
 export function showRecap(recap: Recap) {
   const lines: [string, string[]][] = [
@@ -116,12 +154,8 @@ export function showRecap(recap: Recap) {
     ["Coming back soon", recap.repeated],
   ];
   const shown = lines.filter(([, phrases]) => phrases.length);
-  const header = make("header");
-  const close = make("button", "Close");
-  close.addEventListener("click", () => { $("recap").hidden = true; });
-  header.append(make("h2", "Lesson saved"), close);
   const list = make("div");
-  $("recap").replaceChildren(header, list);
+  openCard("Lesson saved", list);
   list.append(...shown.map(([label, phrases]) => {
     const line = make("p");
     line.append(make("span", `${label}: `, "label"), phrases.join("  ·  "));
@@ -129,6 +163,4 @@ export function showRecap(recap: Recap) {
   }));
   if (!shown.length) list.append(make("p", "Good to see you. Your phrases will be ready next time."));
   if (recap.story) $("recap").append(storyText(recap.story));
-  $("recap").hidden = false;
-  $("notice").textContent = "";
 }

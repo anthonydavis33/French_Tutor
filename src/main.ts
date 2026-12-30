@@ -7,7 +7,7 @@ import { CostMeter, median } from "./cost";
 import { LessonLog } from "./lesson";
 import { toWav } from "./audio/wav";
 import type { Home } from "../worker/store";
-import { showHome, showRecap, type Recap } from "./home";
+import { showHome, showResult, showRecap, type Recap } from "./home";
 import { setUpPractice } from "./practice";
 import { $, correctionCard, make, mocked, post, show, today } from "./ui";
 import { choosePlace, listPlaces, type PlaceName } from "./place";
@@ -72,7 +72,7 @@ const listed = listPlaces().then((list) => {
 /** The lesson happens where its unit does. In a free conversation the student can choose. */
 function whereTo(kind?: Kind): string | undefined {
   const topic = $<HTMLSelectElement>("topic").value;
-  if (kind === "story") return choosePlace(places, ""); // anywhere will do
+  if (kind === "story" || kind === "test") return choosePlace(places, ""); // anywhere will do
   if (kind === "talk") return choosePlace(places, $<HTMLSelectElement>("place").value, topic ? Number(topic) + 1 : undefined);
   return choosePlace(places, "", (home?.unit ?? 0) + 1, 0);
 }
@@ -119,11 +119,12 @@ async function saveLesson(session: Running, done = false): Promise<Recap | null>
   return data.introduced ? data : null;
 }
 
+let testing = false;
 /** Subtitles start hidden on every turn, so listening comes first. */
 function hideSubtitles() {
   $("french").hidden = $("english").hidden = true;
   $("english").textContent = "";
-  $<HTMLButtonElement>("show-french").disabled = false;
+  $<HTMLButtonElement>("show-french").disabled = testing; // reading along would spoil a test
   $<HTMLButtonElement>("show-english").disabled = true;
 }
 
@@ -202,7 +203,7 @@ async function prepareStory(kind: Kind) {
 }
 
 async function start(kind: Kind) {
-  const buttons = ["start", "start-short", "start-talk", "start-story"].map((id) => $<HTMLButtonElement>(id));
+  const buttons = ["start", "start-short", "start-talk", "start-story", "start-test"].map((id) => $<HTMLButtonElement>(id));
   buttons.forEach((button) => { button.disabled = true; });
   const pressedAt = performance.now();
   // Created inside the tap, because browsers block audio that starts without one.
@@ -219,6 +220,7 @@ async function start(kind: Kind) {
   newReply = true;
   releasedAt = 0;
   $("cards").replaceChildren();
+  testing = kind === "test";
   $("transcript").textContent = "";
   hideSubtitles();
   $("report").textContent = "";
@@ -228,7 +230,7 @@ async function start(kind: Kind) {
     show("session");
     status("loading", kind === "story" ? "Choosing a story…" : "Finding a seat…", "Camille is on her way");
     const talking = kind === "talk";
-    $("lesson-title").textContent = talking ? "Free conversation" : kind === "story" ? "Story" : kind === "short" ? "Two minutes" : home ? home.units[home.unit].title : "Lesson";
+    $("lesson-title").textContent = talking ? "Free conversation" : kind === "story" ? "Story" : testing ? "Level test" : kind === "short" ? "Two minutes" : home ? home.units[home.unit].title : "Lesson";
     const withAvatar = $<HTMLInputElement>("use-avatar").checked;
     $("avatar").hidden = !withAvatar;
     await Promise.all([
@@ -286,6 +288,7 @@ async function start(kind: Kind) {
       onReplyEnd() {
         player.lips.finish();
         replyOpen = dropOldReply = false;
+        if (running && testing && log.current.her.toLowerCase().includes("end of the test")) running.goodbye = true; // she decides when it is over
         if (!player.playing) yourTurn();
         showReport();
         if (running) {
@@ -317,6 +320,18 @@ async function start(kind: Kind) {
   }
 }
 
+const openLevel = () => { if (home) showResult(home, () => void skipAhead()); };
+async function skipAhead() {
+  try {
+    if (!mocked) await post("/api/skip", { day: today() });
+    $("recap").hidden = true;
+    await refreshHome();
+    $("notice").textContent = "Done. Your next lesson starts from here.";
+  } catch (error) {
+    $("error").textContent = (error as Error).message;
+  }
+}
+
 function stop(message = "Session ended.") {
   if (!running) return;
   const session = running;
@@ -328,9 +343,15 @@ function stop(message = "Session ended.") {
   session.ambience?.close();
   session.player.close();
   show("ready");
-  $("notice").textContent = message;
+  $("notice").textContent = session.kind === "test" ? "Working out your level…" : message;
   void saveLesson(session, true)
-    .then((recap) => { if (recap && !running) showRecap(recap); })
+    .then(async (recap) => {
+      if (session.kind !== "test") { if (recap && !running) showRecap(recap); return; }
+      await loadHome();
+      if (running) return;
+      if (recap?.test === "ready") return openLevel();
+      $("notice").textContent = recap?.test === "failed" ? "Your level could not be worked out. Please take the test again." : "That was too short to tell your level.";
+    })
     .catch((error) => { $("error").textContent = `Could not save the end of the lesson. ${error.message}`; })
     .then(refreshHome).catch(showHomeError);
 }
@@ -390,7 +411,7 @@ async function listenCheck(session: Running, id: number): Promise<Heard | null> 
     return result as Heard;
   });
   request.catch(() => {}); // it may still fail after the timeout
-  if (!$<HTMLInputElement>("careful").checked) return null;
+  if (testing || !$<HTMLInputElement>("careful").checked) return null; // in a test, nothing may show how it went
   return Promise.race([request, new Promise<null>((resolve) => setTimeout(resolve, CHECK_TIMEOUT, null))]);
 }
 
@@ -486,6 +507,8 @@ $("login-form").addEventListener("submit", async (event) => {
 $("start").addEventListener("click", () => void start("full"));
 $("start-short").addEventListener("click", () => void start("short"));
 $("start-story").addEventListener("click", () => void start("story"));
+$("start-test").addEventListener("click", () => void start("test"));
+$("last-level").addEventListener("click", () => { openLevel(); window.scrollTo(0, 0); });
 $("start-talk").addEventListener("click", () => void start("talk"));
 setUpPractice(() => home, () => void refreshHome().catch(showHomeError));
 const settings = $<HTMLFormElement>("settings");

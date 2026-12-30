@@ -1,10 +1,11 @@
 import { createSessionCookie, hasSession, passphraseMatches } from "./auth";
 import { isLearned, isMistake, validDay, type Correction, type Turn } from "./coach";
+import { JUDGE, judgeTask, readLevel, testPrompt } from "./level";
 import { PATH } from "./path";
 import { chatPrompt, instructorPrompt, storytellerPrompt, talkPrompt } from "./prompt";
 import { RESERVE, Store, type Database } from "./store";
 import { writeStory, type StoryPlan } from "./story";
-import { ACCENTS, MODEL, advice, VOICES, chat, checkSpeech, isTextTask, mintToken, runTextTask, tell, type Accent, type ChatMessage, type Voice } from "./gemini";
+import { ACCENTS, MODEL, advice, VOICES, chat, checkSpeech, isTextTask, judge, mintToken, runTextTask, tell, type Accent, type ChatMessage, type Voice } from "./gemini";
 
 interface Limiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
@@ -77,6 +78,22 @@ async function remember(store: Store, lesson: string, turns: Turn[], env: Env, f
   }
 }
 
+/** Works out the level from what was said in a test. Tries twice, because the test cannot be marked later. */
+async function mark(store: Store, lesson: string, test: { variant: number; day: string }, turns: Turn[], env: Env, fetcher: typeof fetch) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const { raw, ...usage } = await judge(env.GEMINI_API_KEY, JUDGE, judgeTask(test.variant, turns), fetcher);
+      await store.addCost(lesson, chatCost(usage));
+      const level = readLevel(raw);
+      if (level) await store.keepLevel(level, test.day);
+      return level ? "ready" : "short";
+    } catch (error) {
+      console.error(error);
+    }
+  }
+  return "failed";
+}
+
 export async function handle(request: Request, env: Env, fetcher: typeof fetch = fetch): Promise<Response> {
   const url = new URL(request.url);
   if ((env.APP_PASSPHRASE ?? "").length < 20) {
@@ -122,7 +139,7 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
     if (!VOICES.includes(voice as Voice) || !ACCENTS.includes(accent as Accent)) {
       return json({ error: "Unknown voice or accent." }, 400);
     }
-    if ((kind !== "full" && kind !== "short" && kind !== "talk" && kind !== "story") || (topic !== null && !(Number.isInteger(topic) && PATH[topic as number]))) return json({ error: "Unknown lesson type." }, 400);
+    if ((kind !== "full" && kind !== "short" && kind !== "talk" && kind !== "story" && kind !== "test") || (topic !== null && !(Number.isInteger(topic) && PATH[topic as number]))) return json({ error: "Unknown lesson type." }, 400);
     if (!validDay(day)) return json({ error: "Check your device's date." }, 400);
     if (!(await env.TOKEN_LIMIT.limit({ key: "owner" })).success) {
       return json({ error: "Too many sessions started. Wait a minute." }, 429);
@@ -133,6 +150,7 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
       kind === "full" || kind === "story" ? store.nextStory(kind) : null]);
     if (kind === "story" && !next) return json({ error: "The story is not ready. Try again." }, 409);
     const plan = kind === "story" ? { kind, story: next!.story, learned: next!.learned } satisfies StoryPlan
+      : kind === "test" ? await store.test()
       : kind === "talk" ? await store.talk(topic as number | null, day) : await store.plan(kind, day);
     if (plan.kind === "full" && next) Object.assign(plan, { story: next.story, bonus: [] }); // it takes the time of the extra phrases
     if (spent + RESERVE[kind] > settings.cap) {
@@ -148,7 +166,8 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
       const token = await mintToken(
         env.GEMINI_API_KEY, voice as Voice, accent as Accent,
         plan.kind === "talk" ? talkPrompt(plan, settings.memory) : plan.kind === "story" ? storytellerPrompt(plan, settings.memory)
-          : instructorPrompt(plan, settings.memory), fetcher);
+          : plan.kind === "test" ? testPrompt(plan)
+          : instructorPrompt(plan, settings.memory), fetcher, undefined, plan.kind !== "test");
       return json({ token, model: MODEL, lesson });
     } catch (error) {
       await store.discard(lesson);
@@ -198,7 +217,8 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
     await store.save(lesson.id, lesson);
     const result = lesson.done ? await store.finish(lesson.id) : null;
     if (!result) return json({});
-    const { turns, ...recap } = result;
+    const { turns, kind, variant, day, ...recap } = result;
+    if (kind === "test") return json({ ...recap, test: result.answers < 2 ? "short" : await mark(store, lesson.id, { variant, day }, turns, env, fetcher) });
     if (recap.counted) await remember(store, lesson.id, turns, env, fetcher);
     return json(recap);
   }
@@ -208,6 +228,13 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
     if (Number(request.headers.get("Content-Length")) > MAX_BACKUP) return json({ error: "That file is too large." }, 413);
     const restored = await (await Store.open(env.DB)).restore(await readBody(request));
     return restored ? json({}) : json({ error: "That is not a backup of this app. Nothing was changed." }, 400);
+  }
+
+  if (url.pathname === "/api/skip") {
+    if (!(await hasSession(request, env.APP_PASSPHRASE))) return json({ error: "Sign in first." }, 401);
+    const { day } = await readBody(request);
+    if (!validDay(day)) return json({ error: "Check your device's date." }, 400);
+    return (await (await Store.open(env.DB)).skip(day)) ? json({}) : json({ error: "You are that far already." }, 409);
   }
 
   if (url.pathname === "/api/typing") {

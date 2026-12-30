@@ -3,6 +3,7 @@ import {
   type Correction, type Kind, type Known, type LastLesson, type LessonKind, type Plan, type TalkPlan, type Turn,
 } from "./coach";
 import { PATH, PHRASES, type Phrase } from "./path";
+import { UNITS_PER_STEP, VARIANTS, type Level, type TestPlan } from "./level";
 import { STORY_FROM, type Story, type StoryKind, type StoryPlan, type StoryRequest } from "./story";
 
 /** The parts of Cloudflare's D1 that are used here. */
@@ -18,7 +19,9 @@ export const DEFAULTS = { cap: 25, goal: 4, memory: "" };
 type Settings = typeof DEFAULTS;
 
 /** Set aside when a lesson starts, so one that crashes still counts towards the cap. USD. */
-export const RESERVE: Record<Kind, number> = { full: 0.9, short: 0.25, talk: 0.75, story: 0.4 };
+export const RESERVE: Record<Kind, number> = { full: 0.9, short: 0.25, talk: 0.75, story: 0.4, test: 0.5 };
+/** So that the checks leave room for new phrases. */
+const SKIPPED_PER_DAY = 3;
 /** Answers needed for a lesson to count towards the weekly goal. */
 const ANSWERS_TO_COUNT = 3;
 
@@ -32,6 +35,7 @@ const TABLES = [
   // A story waits here with no lesson until one tells it.
   `CREATE TABLE IF NOT EXISTS stories (id TEXT PRIMARY KEY, kind TEXT NOT NULL, story TEXT NOT NULL, cost REAL NOT NULL,
     written INTEGER NOT NULL, lesson TEXT)`,
+  "CREATE TABLE IF NOT EXISTS tests (id TEXT PRIMARY KEY, day TEXT NOT NULL, taken INTEGER NOT NULL, level TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
 ];
 /** What a backup holds. The columns after the bar contain JSON. */
@@ -39,8 +43,10 @@ const COLUMNS: Record<string, [plain: string[], json: string[]]> = {
   phrases: [["id", "french", "english", "due", "recall_days", "last_recall"], ["card"]],
   lessons: [["id", "day", "kind", "started", "reserved", "cost", "minutes", "answers", "finished"], ["plan", "turns", "cards", "result"]],
   stories: [["id", "kind", "cost", "written", "lesson"], ["story"]],
+  tests: [["id", "day", "taken"], ["level"]],
   settings: [["key"], ["value"]],
 };
+const missing = (table: string): never => { throw new Error(`The backup has no ${table}`); }; // older ones have no tests
 interface PhraseRow { id: string; french: string; english: string; due: string; card: string; recall_days: number; last_recall: string }
 interface LessonRow {
   id: string; day: string; kind: Kind; plan: string; reserved: number; cost: number; minutes: number;
@@ -141,10 +147,10 @@ export class Store {
     await this.db.prepare("UPDATE stories SET lesson = ? WHERE id = ?").bind(lesson, id).run();
   }
 
-  async start(plan: Plan | TalkPlan | StoryPlan, day: string, now = Date.now()): Promise<string> {
+  async start(plan: Plan | TalkPlan | StoryPlan | TestPlan, day: string, now = Date.now()): Promise<string> {
     const id = crypto.randomUUID();
-    const phrases: Phrase[] = plan.kind === "story" ? [] : plan.kind === "talk" ? plan.review : [...plan.review, ...plan.fresh, ...plan.bonus];
-    const ids = phrases.map((p) => p.id);
+    const phrases: Phrase[] = plan.kind === "story" || plan.kind === "test" ? [] : plan.kind === "talk" ? plan.review : [...plan.review, ...plan.fresh, ...plan.bonus];
+    const ids = plan.kind === "test" ? [`variant:${plan.variant}`] : phrases.map((p) => p.id);
     await this.db.prepare("INSERT INTO lessons (id, day, kind, plan, started, reserved) VALUES (?, ?, ?, ?, ?, ?)")
       .bind(id, day, plan.kind, JSON.stringify(ids), now, RESERVE[plan.kind]).run();
     return id;
@@ -202,7 +208,40 @@ export class Store {
         .bind(JSON.stringify(result), turns.length ? 0 : lesson.reserved, id),
       ...(told ? [this.db.prepare("UPDATE lessons SET cost = cost + ? WHERE id = ?").bind(told.cost, id)] : []), // for writing it
     ]);
-    return { ...result, story: told ? (JSON.parse(told.story) as Story) : null, turns, answers: lesson.answers, counted: lesson.answers >= ANSWERS_TO_COUNT };
+    return { ...result, story: told ? (JSON.parse(told.story) as Story) : null, turns, kind: lesson.kind, day: lesson.day, variant: Number(/variant:(\d)/.exec(lesson.plan)?.[1] ?? 0), answers: lesson.answers, counted: lesson.answers >= ANSWERS_TO_COUNT };
+  }
+
+  /** Every test asks other questions than the one before. */
+  async test(): Promise<TestPlan> {
+    const row = await this.db.prepare("SELECT COUNT(*) AS taken FROM lessons WHERE kind = 'test' AND answers > 0").first<{ taken: number }>();
+    return { kind: "test", variant: (row?.taken ?? 0) % VARIANTS };
+  }
+  async keepLevel(level: Level, day: string, now = Date.now()) {
+    await this.db.prepare("INSERT INTO tests (id, day, taken, level) VALUES (?, ?, ?, ?)").bind(crypto.randomUUID(), day, now, JSON.stringify(level)).run();
+  }
+  /** The latest results, newest first. */
+  private async levels(): Promise<(Level & { day: string })[]> {
+    const { results } = await this.db.prepare("SELECT day, level FROM tests ORDER BY taken DESC LIMIT 5").all<{ day: string; level: string }>();
+    return results.map(({ day, level }) => ({ day, ...(JSON.parse(level) as Level) }));
+  }
+  /** The unit to jump to after the latest test, or null if the student is that far already. */
+  private offer(levels: Level[], unit: number): number | null {
+    const target = Math.min((levels[0]?.step ?? 0) * UNITS_PER_STEP, PATH.length - 1);
+    return target > unit ? target : null;
+  }
+  /** Moves ahead to where the latest test says. Skipped phrases count as said once, and come back a few a day for a check. */
+  async skip(day: string): Promise<boolean> {
+    const [levels, known, plan] = await Promise.all([this.levels(), this.known(), this.plan("full", day)]);
+    const target = this.offer(levels, plan.unit);
+    if (target === null) return false;
+    const before = new Map(known.map((k) => [k.id, k]));
+    const skipped = PATH.slice(0, target).flatMap((u) => u.phrases).filter((p) => !before.get(p.id)?.recallDays).reverse(); // the hardest first
+    await this.db.batch(skipped.map((phrase, i) => {
+      const old = before.get(phrase.id);
+      const due = new Date(Date.parse(`${day}T12:00:00Z`) + (1 + Math.floor(i / SKIPPED_PER_DAY)) * 86_400_000).toISOString().slice(0, 10);
+      return this.upsert({ ...(old ?? review(phrase, undefined, "recalled", day)!), due, recallDays: 1, lastRecall: day });
+    }));
+    return true;
   }
 
   private upsert(k: Known) {
@@ -248,7 +287,7 @@ export class Store {
       for (const [table, [plain, inJson]] of Object.entries(COLUMNS)) {
         const names = [...plain, ...inJson];
         statements.push(this.db.prepare(`DELETE FROM ${table}`));
-        for (const row of (file.tables as Record<string, Record<string, unknown>[]>)[table]) {
+        for (const row of (file.tables as Record<string, Record<string, unknown>[]>)[table] ?? (table === "tests" ? [] : missing(table))) {
           for (const name of inJson) JSON.parse((row[name] ?? "null") as string); // throws if damaged
           statements.push(this.db.prepare(`INSERT INTO ${table} (${names}) VALUES (${names.map(() => "?")})`).bind(...names.map((name) => row[name] ?? null)));
         }
@@ -263,7 +302,7 @@ export class Store {
 
   /** Everything the home screen shows. */
   async home(day: string) {
-    const [settings, known, spent, plan] = await Promise.all([this.settings(), this.known(), this.spent(day), this.plan("full", day)]);
+    const [settings, known, spent, plan, levels] = await Promise.all([this.settings(), this.known(), this.spent(day), this.plan("full", day), this.levels()]);
     const byId = new Map(known.map((k) => [k.id, k]));
     const week = weekOf(day);
     const { results } = await this.db.prepare(
@@ -274,6 +313,7 @@ export class Store {
       started: known.length > 0,
       stories: known.length >= STORY_FROM,
       unit: plan.unit,
+      levels, offer: this.offer(levels, plan.unit),
       review: plan.review.length,
       fresh: plan.fresh.map((p) => p.french),
       week: week.map((d) => ({ day: d, done: practised.has(d) })),

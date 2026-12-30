@@ -81,10 +81,16 @@ div.tile select { flex: 1; min-width: 0; min-height: 38px; padding: 0.3rem 0.25r
 .story :is(.both, .word) .label { display: inline; }
 .story .word { font-size: 0.95rem; font-style: italic; }
 #recap > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.2rem 1.5rem; }
+#recap > .ends { display: flex; margin: 0.8rem 0; }
 
 .menu { align-self: center; display: flex; flex-direction: column; max-height: min(46rem, calc(100dvh - 7.5rem)); padding: 1.4rem 0 0.6rem; }
 .menu > :is(h2, p) { padding-inline: 1.5rem; }
 .menu > h2 { font-size: 1.35rem; }
+.level { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.7rem 1.5rem 0; }
+.level button { min-height: 38px; padding: 0.3rem 1rem; font-size: 0.95rem; }
+#last-level { border-color: transparent; text-decoration: underline; text-underline-offset: 3px; }
+.result { font-size: 1.6rem; font-weight: 650; }
+
 #path { list-style: none; margin: 0.8rem 0 0; padding: 0 1rem; overflow-y: auto; scrollbar-width: thin; }
 #path summary { display: grid; grid-template-columns: 2rem 1fr auto; align-items: center; gap: 0.75rem; padding: 0.55rem 0.5rem; border-radius: 12px; cursor: pointer; list-style: none; }
 #path summary::-webkit-details-marker { display: none; }

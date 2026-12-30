@@ -15,7 +15,7 @@ export interface Correction { said: string; better: string; reason: string }
 export type Outcome = "recalled" | "repeated";
 export type LessonKind = "full" | "short";
 /** Voice sessions. "talk" is free conversation. */
-export type Kind = LessonKind | "talk" | "story";
+export type Kind = LessonKind | "talk" | "story" | "test";
 
 export const DAYS_TO_LEARN = 2;
 export const isLearned = (phrase: Known) => phrase.recallDays >= DAYS_TO_LEARN;

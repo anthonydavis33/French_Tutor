@@ -164,6 +164,11 @@ button gives a longer one, about four minutes. `gemini-3.6-flash` writes each st
 second pass corrects the French. That takes 3 to 7 seconds while Camille loads, and costs about $0.01. She reads it word for word, and afterwards
 the text can be read on the start page.
 
+**Level test, added on 2026-12-29:** a spoken test that can be taken at any time. The questions are fixed in `worker/level.ts`: seven steps of three
+questions, in three versions that take turns. Camille asks and stops when a step fails. Afterwards `gemini-3.6-flash` marks each answer from the
+transcript, and code turns the marks into a level, so she does not judge her own student. The first five steps match units 1 to 20. The A1 to B1
+names are estimates, not an official result. Skipping ahead is offered, never automatic.
+
 **Milestone 12, as agreed on 2026-12-29:** a ZIP for Windows that is given away free to people the owner knows. Each person sets up and pays for
 their own Gemini account, and the app shows them how.
 

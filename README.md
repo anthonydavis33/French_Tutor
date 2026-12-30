@@ -2,7 +2,7 @@
 
 A personal app for practising spoken French with an AI teacher. The plan is in [docs/PLAN.md](docs/PLAN.md).
 
-**Status: milestone 12.** Camille sits across from you in a café. She coaches you along a path of 20 short units, starting with "Bonjour". She remembers
+**Status: milestone 12, plus a level test.** Camille sits across from you in a café. She coaches you along a path of 20 short units, starting with "Bonjour". She remembers
 what you know, brings phrases back just before you would forget them, and sets the pace from how you are doing. You can also talk freely with her, chat by text and do typing exercises.
 
 ## Set up (Windows)
@@ -82,6 +82,9 @@ The units and phrases are in `worker/path.ts`. Add new phrases at the end of a u
 
 - **Free conversation:** about 9 minutes of relaxed talk. Let Camille choose, or pick the scene of a unit you have reached.
   Phrases you say correctly count, just as in a lesson.
+- **Level test:** press **Test my level** next to the path, at any time. Camille asks easy questions first and stops when it gets too hard, after
+  one to seven minutes. It shows an estimate, such as "Early A1", and may offer to skip units. Nothing changes unless you accept, and it never moves
+  you back. Skipped phrases count as said once and come back a few a day. A test costs roughly 5 to 25 cents.
 - **Chat by text:** write in French, English or a mix. Mistakes get a card, and come back in later lessons. It costs
   roughly a tenth of a cent per message.
 - **Typing exercises:** free, with no AI. They use phrases you have already met. A missing accent is pointed out but
@@ -94,6 +97,12 @@ means saying it out loud.
 
 Progress is saved in the `data` folder on this PC. Git ignores it, so **it is not backed up**. To back it up, stop the
 server and copy the folder. To start again from zero, stop the server and rename it.
+
+## Level test (PC)
+
+1. Press **Test my level** and answer honestly. Say "I don't know" when you do not. She should never say whether you were right.
+2. Does the result fit? If she offers to skip ahead, choose what you like. The offer stays behind the result next to the path.
+3. Take it again another day. The questions should be different, and the card shows the earlier result.
 
 ## Milestone 12 test (PC)
 
@@ -177,6 +186,7 @@ Google closes the session after 2 minutes of silence, and sessions last 15 minut
 
 - `worker/`: login, tokens, the listening check, translations, and the teacher's instructions (`prompt.ts`)
 - `worker/path.ts`, `worker/coach.ts`: the units, and how lessons are planned and graded
+- `worker/level.ts`: the questions of the level test, and how marks become a level
 - `worker/story.ts`: asks for a story and checks that a beginner can follow it
 - `desktop/`, `tools/package/`: the version for other people, and the tool that builds its ZIP
 - `worker/store.ts`: saved progress and spending
