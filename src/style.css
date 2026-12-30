@@ -60,7 +60,8 @@ input:not([type="checkbox"], [type="range"]), select { color: inherit; backgroun
 #week li { display: grid; place-items: center; width: 3.2rem; height: 3.2rem; border-radius: 50%; font-size: 0.85rem; background: var(--glass); border: 1px solid var(--line); }
 #week li.done { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 650; }
 #week li[aria-current] { outline: 2px solid #fff8ee; outline-offset: 2px; }
-.practice { display: grid; grid-template-columns: repeat(auto-fit, minmax(12.5rem, 1fr)); gap: 0.75rem; }
+.practice { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.75rem; }
+@media (min-width: 75rem) { .practice { grid-template-columns: 1.45fr 1fr 1fr 1fr; } }
 .tile { display: grid; align-content: start; gap: 0.2rem; padding: 1rem 1.1rem; text-align: left; border-radius: 16px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(12px); }
 .tile span { color: #e6d3ba; font-size: 0.92rem; }
 .tile strong { display: block; }
@@ -72,6 +73,13 @@ div.tile select { flex: 1; min-width: 0; min-height: 38px; padding: 0.3rem 0.25r
 #recap { padding: 1.1rem 1.4rem; margin-bottom: 1.6rem; animation: arrive 0.45s ease-out; }
 #recap header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.4rem; }
 #recap h2 { font-size: 1.25rem; }
+.story { margin-top: 0.7rem; padding-top: 0.7rem; border-top: 1px solid var(--paper-line); }
+.story summary { cursor: pointer; font-weight: 600; }
+.story ol { list-style: none; margin: 0.6rem 0; padding: 0; max-height: 14rem; overflow-y: auto; }
+.story li { padding: 0.15rem 0; }
+.story li .label { display: none; margin-left: 0.7rem; }
+.story :is(.both, .word) .label { display: inline; }
+.story .word { font-size: 0.95rem; font-style: italic; }
 #recap > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.2rem 1.5rem; }
 
 .menu { align-self: center; display: flex; flex-direction: column; max-height: min(46rem, calc(100dvh - 7.5rem)); padding: 1.4rem 0 0.6rem; }

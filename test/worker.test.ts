@@ -317,3 +317,94 @@ describe("typing, chat and free conversation", () => {
     expect(prompt).toContain("This is NOT a lesson");
   });
 });
+
+describe("stories", () => {
+  const story = {
+    title: "Le café de Paul", names: ["Paul"], words: [{ french: "le chat", english: "the cat" }],
+    lines: ["Bonjour, je m'appelle Paul.", "Je voudrais un café.", "Le chat est là.", "Le chat mange !", "Paul dit merci.", "Le chat parle !", "Merci, au revoir le chat."].map((french) => ({ french, english: "…" })),
+    questions: [{ question: "What does Paul want?", answer: "A coffee" }, { question: "Who eats?", answer: "The cat" }],
+  };
+  /** Someone who has met the first ten phrases. */
+  async function listener() {
+    const e = env();
+    const cookie = await signedIn();
+    let text = JSON.stringify(story);
+    const fetcher = vi.fn<typeof fetch>(async (url) => String(url).includes("auth_tokens") ? Response.json({ name: "auth_tokens/abc" })
+      : Response.json({ candidates: [{ content: { parts: [{ text }] } }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 1000 } }));
+    const send = async (path: string, body: object) => {
+      const response = await handle(post(path, body, cookie), e, fetcher);
+      return { status: response.status, ...(await response.json() as { ready?: boolean; lesson: string; error?: string; story?: typeof story | null }) };
+    };
+    const prompt = () => JSON.parse(fetcher.mock.calls.filter(([url]) => String(url).includes("auth_tokens")).at(-1)![1]!.body as string)
+      .bidiGenerateContentSetup.systemInstruction.parts[0].text as string;
+    const lesson = async (kind: string, said = ["Oui"]) => {
+      const { lesson: id } = await send("/api/token", { ...TODAY, kind });
+      const turns = said.map((words) => ({ you: words, said: words, mistake: false, her: "Bien." }));
+      return send("/api/lesson", { id, turns, cards: [], minutes: 4, cost: 0.1, done: true });
+    };
+    const meet = async () => { // a phrase counts once a lesson has planned it
+      for (let i = 0; i < 4; i++) await lesson("full", ["Bonjour", "Merci", "S'il vous plaît", "Au revoir", "Bonsoir", "Je m'appelle Paul", "Et vous", "Enchanté", "Comment vous appelez-vous", "Je parle anglais"]);
+    };
+    const home = async () => (await handle(new Request(`${ORIGIN}/api/home?day=${TODAY.day}`, { headers: cookie }), e)).json() as Promise<Home>;
+    return { send, prompt, lesson, meet, home, fetcher, write: (next: string) => { text = next; } };
+  }
+
+  it("wait until there are enough phrases to tell them with", async () => {
+    const { send, home } = await listener();
+    expect((await home()).stories).toBe(false);
+    expect((await send("/api/story", { ...TODAY, kind: "story" })).status).toBe(400);
+    expect(await send("/api/story", { ...TODAY, kind: "full" })).toMatchObject({ status: 200, ready: false });
+    expect((await send("/api/token", { ...TODAY, kind: "story" })).status).toBe(409);
+  });
+  it("are told once, shown afterwards and paid for", async () => {
+    const { send, prompt, meet, home, lesson, fetcher } = await listener();
+    await meet();
+    const before = await home();
+    expect(before.stories).toBe(true);
+    expect(await send("/api/story", { ...TODAY, kind: "story" })).toMatchObject({ ready: true });
+    const calls = fetcher.mock.calls.length;
+    expect(await send("/api/story", { ...TODAY, kind: "story" })).toMatchObject({ ready: true }); // still waiting to be told
+    expect(fetcher.mock.calls).toHaveLength(calls);
+    const recap = await lesson("story");
+    expect(prompt()).toContain("Le chat mange !");
+    expect(recap.story).toMatchObject({ title: "Le café de Paul", lines: story.lines });
+    expect((await home()).spent - before.spent).toBeCloseTo(0.1 + 2 * (1000 * 1.5e-6 + 1000 * 7.5e-6));
+    expect((await send("/api/token", { ...TODAY, kind: "story" })).status).toBe(409);
+  });
+  it("come in every second daily lesson", async () => {
+    const { send, prompt, meet, lesson } = await listener();
+    await meet();
+    for (const expected of [true, false, true]) {
+      expect((await send("/api/story", { ...TODAY, kind: "full" })).ready).toBe(expected);
+      const recap = await lesson("full");
+      expect(!!recap.story).toBe(expected);
+      expect(prompt().includes("LISTENING STORY")).toBe(expected);
+      expect(prompt().includes("Play it twice")).toBe(!expected);
+    }
+  });
+  it("wait for the next lesson when one could not start", async () => {
+    const { send, meet } = await listener();
+    await meet();
+    await send("/api/story", { ...TODAY, kind: "story" });
+    const { lesson: id } = await send("/api/token", { ...TODAY, kind: "story" });
+    await send("/api/lesson", { id, failed: true });
+    expect((await send("/api/token", { ...TODAY, kind: "story" })).status).toBe(200);
+  });
+  it("never spoil a lesson when the writer fails, and stop at the cap", async () => {
+    const { send, meet, lesson, write, prompt, fetcher } = await listener();
+    await meet();
+    write("{}");
+    expect((await send("/api/story", { ...TODAY, kind: "full" })).status).toBe(502);
+    expect((await lesson("full")).story).toBeNull();
+    expect(prompt()).toContain("MINI CONVERSATION");
+    await send("/api/settings", { cap: 0.5, goal: 4 });
+    const calls = fetcher.mock.calls.length;
+    expect((await send("/api/story", { ...TODAY, kind: "story" })).status).toBe(402);
+    expect(fetcher.mock.calls).toHaveLength(calls);
+  });
+  it("refuse strangers and unknown kinds", async () => {
+    const { send } = await listener();
+    expect((await send("/api/story", { ...TODAY, kind: "talk" })).status).toBe(400);
+    expect((await handle(post("/api/story", { ...TODAY, kind: "story" }), env())).status).toBe(401);
+  });
+});

@@ -3,6 +3,7 @@ import {
   type Correction, type Kind, type Known, type LastLesson, type LessonKind, type Plan, type TalkPlan, type Turn,
 } from "./coach";
 import { PATH, PHRASES, type Phrase } from "./path";
+import { STORY_FROM, type Story, type StoryKind, type StoryPlan, type StoryRequest } from "./story";
 
 /** The parts of Cloudflare's D1 that are used here. */
 export interface Statement {
@@ -17,7 +18,7 @@ export const DEFAULTS = { cap: 25, goal: 4, memory: "" };
 type Settings = typeof DEFAULTS;
 
 /** Set aside when a lesson starts, so one that crashes still counts towards the cap. USD. */
-export const RESERVE: Record<Kind, number> = { full: 0.9, short: 0.25, talk: 0.75 };
+export const RESERVE: Record<Kind, number> = { full: 0.9, short: 0.25, talk: 0.75, story: 0.4 };
 /** Answers needed for a lesson to count towards the weekly goal. */
 const ANSWERS_TO_COUNT = 3;
 
@@ -28,6 +29,9 @@ const TABLES = [
     started INTEGER NOT NULL, reserved REAL NOT NULL, cost REAL NOT NULL DEFAULT 0, minutes REAL NOT NULL DEFAULT 0,
     answers INTEGER NOT NULL DEFAULT 0, turns TEXT NOT NULL DEFAULT '[]', cards TEXT NOT NULL DEFAULT '[]',
     result TEXT, finished INTEGER NOT NULL DEFAULT 0)`,
+  // A story waits here with no lesson until one tells it.
+  `CREATE TABLE IF NOT EXISTS stories (id TEXT PRIMARY KEY, kind TEXT NOT NULL, story TEXT NOT NULL, cost REAL NOT NULL,
+    written INTEGER NOT NULL, lesson TEXT)`,
   "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
 ];
 interface PhraseRow { id: string; french: string; english: string; due: string; card: string; recall_days: number; last_recall: string }
@@ -95,15 +99,55 @@ export class Store {
     return makeTalk(await this.known(), topic, day);
   }
 
-  async start(plan: Plan | TalkPlan, day: string, now = Date.now()): Promise<string> {
+  /** What to write a story from, or null if none is needed now: one is waiting already, or it is not time for one. */
+  async storyRequest(kind: StoryKind, day: string): Promise<StoryRequest | "ready" | null> {
+    const known = await this.known();
+    if (!(await this.storyTime(kind, known.length))) return null;
+    if (await this.waitingStory(kind)) return "ready";
+    const { results } = await this.db.prepare("SELECT story FROM stories ORDER BY written DESC LIMIT 12").all<{ story: string }>();
+    const told = results.map(({ story }) => (JSON.parse(story) as Story).title);
+    return { kind, known, told, unit: makePlan(known, null, "full", day).unit };
+  }
+  /** Every second daily lesson has a story. */
+  private async storyTime(kind: StoryKind, known: number): Promise<boolean> {
+    if (known < STORY_FROM) return false;
+    if (kind === "story") return true;
+    const last = await this.db.prepare(`SELECT stories.id AS story FROM lessons LEFT JOIN stories ON stories.lesson = lessons.id
+      WHERE lessons.kind = 'full' AND lessons.answers > 0 ORDER BY lessons.started DESC LIMIT 1`).first<{ story: string | null }>();
+    return !last?.story;
+  }
+  private waitingStory(kind: StoryKind) {
+    return this.db.prepare("SELECT id, story, cost FROM stories WHERE kind = ? AND lesson IS NULL ORDER BY written LIMIT 1")
+      .bind(kind).first<{ id: string; story: string; cost: number }>();
+  }
+  async keepStory(kind: StoryKind, story: Story, cost: number, now = Date.now()) {
+    await this.db.prepare("INSERT INTO stories (id, kind, story, cost, written) VALUES (?, ?, ?, ?, ?)")
+      .bind(crypto.randomUUID(), kind, JSON.stringify(story), cost, now).run();
+  }
+  /** The story for the lesson that starts now, if it is time for one. */
+  async nextStory(kind: StoryKind): Promise<{ id: string; story: Story; cost: number; learned: number } | null> {
+    const known = await this.known();
+    const waiting = (await this.storyTime(kind, known.length)) ? await this.waitingStory(kind) : null;
+    return waiting && { ...waiting, story: JSON.parse(waiting.story), learned: known.filter((k) => !isMistake(k) && isLearned(k)).length };
+  }
+  async tellStory(id: string, lesson: string) {
+    await this.db.prepare("UPDATE stories SET lesson = ? WHERE id = ?").bind(lesson, id).run();
+  }
+
+  async start(plan: Plan | TalkPlan | StoryPlan, day: string, now = Date.now()): Promise<string> {
     const id = crypto.randomUUID();
-    const phrases: Phrase[] = plan.kind === "talk" ? plan.review : [...plan.review, ...plan.fresh, ...plan.bonus];
+    const phrases: Phrase[] = plan.kind === "story" ? [] : plan.kind === "talk" ? plan.review : [...plan.review, ...plan.fresh, ...plan.bonus];
     const ids = phrases.map((p) => p.id);
     await this.db.prepare("INSERT INTO lessons (id, day, kind, plan, started, reserved) VALUES (?, ?, ?, ?, ?, ?)")
       .bind(id, day, plan.kind, JSON.stringify(ids), now, RESERVE[plan.kind]).run();
     return id;
   }
-  async discard(id: string) { await this.db.prepare("DELETE FROM lessons WHERE id = ? AND cost = 0 AND finished = 0").bind(id).run(); }
+  async discard(id: string) {
+    await this.db.batch([
+      this.db.prepare("UPDATE stories SET lesson = NULL WHERE lesson IN (SELECT id FROM lessons WHERE id = ? AND cost = 0 AND finished = 0)").bind(id),
+      this.db.prepare("DELETE FROM lessons WHERE id = ? AND cost = 0 AND finished = 0").bind(id),
+    ]);
+  }
 
   /** Called after every reply, so a crash loses at most one. Cost only goes up. */
   async save(id: string, lesson: { turns: Turn[]; cards: Correction[]; minutes: number; cost: number }) {
@@ -143,13 +187,15 @@ export class Store {
       if (isLearned(next) && !(old && isLearned(old)) && !isMistake(next)) result.learned.push(phrase.french);
     }
     updates.push(...newMistakes(JSON.parse(lesson.cards), new Set(before.keys()), lesson.day));
+    const told = await this.db.prepare("SELECT story, cost FROM stories WHERE lesson = ?").bind(id).first<{ story: string; cost: number }>();
     await this.db.batch([
       ...updates.map((k) => this.upsert(k)),
       // With nothing saved at all, the real cost is unknown, so keep what was set aside.
       this.db.prepare("UPDATE lessons SET result = ?, cost = CASE WHEN minutes = 0 AND cost = 0 THEN ? ELSE cost END WHERE id = ?")
         .bind(JSON.stringify(result), turns.length ? 0 : lesson.reserved, id),
+      ...(told ? [this.db.prepare("UPDATE lessons SET cost = cost + ? WHERE id = ?").bind(told.cost, id)] : []), // for writing it
     ]);
-    return { ...result, turns, answers: lesson.answers, counted: lesson.answers >= ANSWERS_TO_COUNT };
+    return { ...result, story: told ? (JSON.parse(told.story) as Story) : null, turns, answers: lesson.answers, counted: lesson.answers >= ANSWERS_TO_COUNT };
   }
 
   private upsert(k: Known) {
@@ -192,6 +238,7 @@ export class Store {
     const practised = new Set(results.map((r) => r.day));
     return {
       started: known.length > 0,
+      stories: known.length >= STORY_FROM,
       unit: plan.unit,
       review: plan.review.length,
       fresh: plan.fresh.map((p) => p.french),

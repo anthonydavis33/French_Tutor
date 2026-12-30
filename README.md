@@ -83,6 +83,16 @@ means saying it out loud.
 Progress is saved in the `data` folder on this PC. Git ignores it, so **it is not backed up**. To back it up, stop the
 server and copy the folder. To start again from zero, stop the server and rename it.
 
+## Milestone 11 test (PC)
+
+1. Press **Story**. Camille teaches a few new words, tells a short story in French, and asks what happened. Answer in English.
+2. Give a wrong answer on purpose. She should read the line again instead of telling you the answer, and no correction card should appear.
+3. End the lesson, then open "Read the story" on the start page. Is the French the same as what you heard?
+4. Do two daily lessons. One of them has a short story before the acted scene.
+5. Was the story too easy, too hard or about right?
+
+Stories open after you have met 8 phrases.
+
 ## Milestone 10 test (PC)
 
 1. Open the app. The picture behind the start page is the place of today's unit.
@@ -147,6 +157,7 @@ Google closes the session after 2 minutes of silence, and sessions last 15 minut
 
 - `worker/`: login, tokens, the listening check, translations, and the teacher's instructions (`prompt.ts`)
 - `worker/path.ts`, `worker/coach.ts`: the units, and how lessons are planned and graded
+- `worker/story.ts`: asks for a story and checks that a beginner can follow it
 - `worker/store.ts`: saved progress and spending
 - `src/home.ts`, `src/pace.ts`: the home screen, and lesson timing
 - `src/typing.ts`, `src/practice.ts`: typing exercises, and the typing and chat screens

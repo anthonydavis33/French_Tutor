@@ -1,4 +1,4 @@
-export type Kind = "full" | "short" | "talk";
+export type Kind = "full" | "short" | "talk" | "story";
 
 const RECAP = "[app] About nine minutes have passed. Finish what you are doing, then start the recap.";
 const WRAP = "[app] Time is up. React to this answer, then name one thing they did well and one phrase to practise, " +
@@ -10,6 +10,7 @@ const STAGES: Record<Kind, { minute: number; note: string; last?: boolean }[]> =
     { minute: 11.5, note: WRAP, last: true },
   ],
   talk: [{ minute: 9, note: WRAP, last: true }],
+  story: [{ minute: 3.5, note: WRAP, last: true }],
   short: [{ minute: 1.75, note: WRAP, last: true }],
 };
 

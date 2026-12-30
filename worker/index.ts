@@ -1,9 +1,10 @@
 import { createSessionCookie, hasSession, passphraseMatches } from "./auth";
 import { isLearned, isMistake, validDay, type Correction, type Turn } from "./coach";
 import { PATH } from "./path";
-import { chatPrompt, instructorPrompt, talkPrompt } from "./prompt";
+import { chatPrompt, instructorPrompt, storytellerPrompt, talkPrompt } from "./prompt";
 import { RESERVE, Store, type Database } from "./store";
-import { ACCENTS, MODEL, VOICES, chat, checkSpeech, isTextTask, mintToken, runTextTask, type Accent, type ChatMessage, type Voice } from "./gemini";
+import { writeStory, type StoryPlan } from "./story";
+import { ACCENTS, MODEL, VOICES, chat, checkSpeech, isTextTask, mintToken, runTextTask, tell, type Accent, type ChatMessage, type Voice } from "./gemini";
 
 interface Limiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
@@ -39,6 +40,7 @@ const amount = (value: unknown): value is number => typeof value === "number" &&
 const isText = (value: unknown): value is string => typeof value === "string" && value.length <= 5000;
 
 const CHAT_RESERVE = 0.03; // USD, more than one message costs
+const STORY_RESERVE = 0.05; // USD, more than writing one twice costs
 const CHAT_MEMORY = 20; // messages she can see
 const isChat = (value: unknown): value is ChatMessage[] => Array.isArray(value) && value.length <= 200 &&
   value.every((m) => m && (m.who === "you" || m.who === "her") && typeof m.text === "string" && m.text.length <= 1000) &&
@@ -115,15 +117,19 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
     if (!VOICES.includes(voice as Voice) || !ACCENTS.includes(accent as Accent)) {
       return json({ error: "Unknown voice or accent." }, 400);
     }
-    if ((kind !== "full" && kind !== "short" && kind !== "talk") || (topic !== null && !(Number.isInteger(topic) && PATH[topic as number]))) return json({ error: "Unknown lesson type." }, 400);
+    if ((kind !== "full" && kind !== "short" && kind !== "talk" && kind !== "story") || (topic !== null && !(Number.isInteger(topic) && PATH[topic as number]))) return json({ error: "Unknown lesson type." }, 400);
     if (!validDay(day)) return json({ error: "Check your device's date." }, 400);
     if (!(await env.TOKEN_LIMIT.limit({ key: "owner" })).success) {
       return json({ error: "Too many sessions started. Wait a minute." }, 429);
     }
     const store = await Store.open(env.DB);
     await store.finishLeftovers();
-    const [settings, spent, plan] = await Promise.all([store.settings(), store.spent(day),
-      kind === "talk" ? store.talk(topic as number | null, day) : store.plan(kind, day)]);
+    const [settings, spent, next] = await Promise.all([store.settings(), store.spent(day),
+      kind === "full" || kind === "story" ? store.nextStory(kind) : null]);
+    if (kind === "story" && !next) return json({ error: "The story is not ready. Try again." }, 409);
+    const plan = kind === "story" ? { kind, story: next!.story, learned: next!.learned } satisfies StoryPlan
+      : kind === "talk" ? await store.talk(topic as number | null, day) : await store.plan(kind, day);
+    if (plan.kind === "full" && next) Object.assign(plan, { story: next.story, bonus: [] }); // it takes the time of the extra phrases
     if (spent + RESERVE[kind] > settings.cap) {
       const shortFits = kind !== "short" && spent + RESERVE.short <= settings.cap;
       return json({
@@ -132,15 +138,45 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
       }, 402);
     }
     const lesson = await store.start(plan, day); // counts towards the cap from here on
+    if (next) await store.tellStory(next.id, lesson);
     try {
       const token = await mintToken(
         env.GEMINI_API_KEY, voice as Voice, accent as Accent,
-        plan.kind === "talk" ? talkPrompt(plan, settings.memory) : instructorPrompt(plan, settings.memory), fetcher);
+        plan.kind === "talk" ? talkPrompt(plan, settings.memory) : plan.kind === "story" ? storytellerPrompt(plan, settings.memory)
+          : instructorPrompt(plan, settings.memory), fetcher);
       return json({ token, model: MODEL, lesson });
     } catch (error) {
       await store.discard(lesson);
       console.error(error);
       return json({ error: "Google refused to start a session. Check the server log." }, 502);
+    }
+  }
+
+  // Writes the story for a lesson while the browser is still loading Camille.
+  if (url.pathname === "/api/story") {
+    if (!(await hasSession(request, env.APP_PASSPHRASE))) return json({ error: "Sign in first." }, 401);
+    if (!env.GEMINI_API_KEY) return json({ error: "GEMINI_API_KEY is not set on the server." }, 500);
+    const { day, kind } = await readBody(request);
+    if (!validDay(day) || (kind !== "full" && kind !== "story")) return json({ error: "Unknown story." }, 400);
+    const store = await Store.open(env.DB);
+    const wanted = await store.storyRequest(kind, day);
+    if (!wanted && kind === "story") return json({ error: "Stories open after a few more phrases." }, 400);
+    if (!wanted || wanted === "ready") return json({ ready: !!wanted });
+    const [settings, spent] = await Promise.all([store.settings(), store.spent(day)]);
+    if (spent + STORY_RESERVE + RESERVE[kind] > settings.cap) {
+      return json({ error: `You are too close to your $${settings.cap.toFixed(2)} cap for this month. You can change it in Settings.` }, 402);
+    }
+    if (!(await env.TEXT_LIMIT.limit({ key: "owner" })).success) return json({ error: "Too many requests. Wait a minute." }, 429);
+    try {
+      const { story, cost } = await writeStory(wanted, async (system, task) => {
+        const { raw, ...usage } = await tell(env.GEMINI_API_KEY, system, task, fetcher);
+        return { raw, cost: chatCost(usage) };
+      });
+      await store.keepStory(kind, story, cost);
+      return json({ ready: true });
+    } catch (error) {
+      console.error(error);
+      return json({ error: "Camille could not think of a story. Try again." }, 502);
     }
   }
 

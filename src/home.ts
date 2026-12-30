@@ -1,10 +1,11 @@
 import type { Home } from "../worker/store";
+import type { Story } from "../worker/story";
 import { canType } from "./practice";
 import { $, make, today } from "./ui";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-export interface Recap { introduced: string[]; recalled: string[]; repeated: string[]; learned: string[]; counted: boolean }
+export interface Recap { introduced: string[]; recalled: string[]; repeated: string[]; learned: string[]; counted: boolean; /** What she told, to read afterwards. */ story?: Story | null }
 
 function lessonSummary(home: Home): string {
   const parts = [
@@ -36,6 +37,8 @@ export function showHome(home: Home) {
 
   $<HTMLButtonElement>("start-typing").disabled = !canType(home);
   $("typing-hint").textContent = canType(home) ? "Practise spelling what you know, for free" : "Opens after your first lesson";
+  $<HTMLButtonElement>("start-story").disabled = !home.stories;
+  $("story-hint").textContent = home.stories ? "Four minutes of listening" : "Opens after a few more phrases";
   const topic = $<HTMLSelectElement>("topic");
   const chosen = topic.value;
   topic.replaceChildren(new Option("Camille chooses", ""), ...home.units.slice(0, home.unit + 1).map((u, i) => new Option(u.title, String(i))));
@@ -80,6 +83,30 @@ export function showHome(home: Home) {
   $<HTMLButtonElement>("forget").disabled = !home.memory;
 }
 
+/** The story she told, line by line, with the English hidden until they ask for it. */
+function storyText({ title, lines, words }: Story): HTMLElement {
+  const box = make("details", "", "story");
+  const summary = make("summary", "Read the story: ");
+  const name = make("span", title);
+  name.lang = "fr";
+  summary.append(name);
+  const list = make("ol");
+  const english = make("button", "Show the English");
+  english.addEventListener("click", () => {
+    const shown = list.classList.toggle("both");
+    english.textContent = shown ? "Hide the English" : "Show the English";
+  });
+  list.append(...[...lines, ...words].map((pair, i) => {
+    const line = make("li", "", i < lines.length ? "" : "word");
+    const french = make("span", pair.french);
+    french.lang = "fr";
+    line.append(french, make("span", pair.english, "label"));
+    return line;
+  }));
+  box.append(summary, list, english);
+  return box;
+}
+
 /** What the student sees after a lesson. Only good news and what comes next. */
 export function showRecap(recap: Recap) {
   const lines: [string, string[]][] = [
@@ -101,6 +128,7 @@ export function showRecap(recap: Recap) {
     return line;
   }));
   if (!shown.length) list.append(make("p", "Good to see you. Your phrases will be ready next time."));
+  if (recap.story) $("recap").append(storyText(recap.story));
   $("recap").hidden = false;
   $("notice").textContent = "";
 }

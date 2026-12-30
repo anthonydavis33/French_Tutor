@@ -24,6 +24,7 @@ interface Running {
   log: LessonLog;
   lesson: string; // id on the server
   pace: Pace;
+  kind: Kind;
   corrections: Correction[];
   goodbye?: boolean; // she has started saying goodbye
   lastReply: Int16Array[]; // her latest turn, kept for replay
@@ -71,6 +72,7 @@ const listed = listPlaces().then((list) => {
 /** The lesson happens where its unit does. In a free conversation the student can choose. */
 function whereTo(kind?: Kind): string | undefined {
   const topic = $<HTMLSelectElement>("topic").value;
+  if (kind === "story") return choosePlace(places, ""); // anywhere will do
   if (kind === "talk") return choosePlace(places, $<HTMLSelectElement>("place").value, topic ? Number(topic) + 1 : undefined);
   return choosePlace(places, "", (home?.unit ?? 0) + 1, 0);
 }
@@ -190,8 +192,17 @@ async function createVoice(kind: Kind): Promise<{ voice: VoiceProvider; lesson: 
   return { voice: new GeminiVoice(token, model), lesson };
 }
 
+const STORY_WAIT = 8000; // ms
+/** Has a story written while she loads. A daily lesson also works without one, and then it is ready for the next. */
+async function prepareStory(kind: Kind) {
+  if (mocked || (kind !== "full" && kind !== "story")) return;
+  const written = post("/api/story", { kind, day: today() });
+  if (kind === "story") return void await written;
+  await Promise.race([written.catch(console.error), new Promise((resolve) => setTimeout(resolve, STORY_WAIT))]);
+}
+
 async function start(kind: Kind) {
-  const buttons = ["start", "start-short", "start-talk"].map((id) => $<HTMLButtonElement>(id));
+  const buttons = ["start", "start-short", "start-talk", "start-story"].map((id) => $<HTMLButtonElement>(id));
   buttons.forEach((button) => { button.disabled = true; });
   const pressedAt = performance.now();
   // Created inside the tap, because browsers block audio that starts without one.
@@ -215,14 +226,15 @@ async function start(kind: Kind) {
   $("recap").hidden = true;
   try {
     show("session");
-    status("loading", "Finding a seat…", "Camille is on her way");
+    status("loading", kind === "story" ? "Choosing a story…" : "Finding a seat…", "Camille is on her way");
     const talking = kind === "talk";
-    $("lesson-title").textContent = talking ? "Free conversation" : kind === "short" ? "Two minutes" : home ? home.units[home.unit].title : "Lesson";
+    $("lesson-title").textContent = talking ? "Free conversation" : kind === "story" ? "Story" : kind === "short" ? "Two minutes" : home ? home.units[home.unit].title : "Lesson";
     const withAvatar = $<HTMLInputElement>("use-avatar").checked;
     $("avatar").hidden = !withAvatar;
     await Promise.all([
       player.context.resume(),
       mic.open(),
+      prepareStory(kind),
       import("./place").then(async (m) => {
         await listed;
         const name = whereTo(kind);
@@ -284,7 +296,7 @@ async function start(kind: Kind) {
       onUsage(usage) { meter.report(usage); },
       onClose(reason) { if (running) stop(`Session ended: ${reason}`); },
     });
-    running = { voice, player, mic, meter, log, lesson, pace: new Pace(kind), corrections: [], lastReply: [], spoken: [], avatar, ambience, startedAt: performance.now(), latencies: [], frames: [], setupMs: NaN };
+    running = { voice, player, mic, meter, log, lesson, pace: new Pace(kind), kind, corrections: [], lastReply: [], spoken: [], avatar, ambience, startedAt: performance.now(), latencies: [], frames: [], setupMs: NaN };
     countFrames(running);
     voice.sendText("[app] The student is ready. Welcome them in English and begin.");
     status("thinking", "Camille is about to speak");
@@ -408,7 +420,8 @@ async function release() {
   if (running !== session || checking !== id) return; // ended, or the button was pressed again
   checking = 0;
   const card = heard && cardFor(heard);
-  if (heard?.said.trim()) session.avatar?.react(card ? "wrong" : "right");
+  // After a story, good French can still be the wrong answer. She has to hear it before her face shows anything.
+  if (heard?.said.trim() && (card || session.kind !== "story")) session.avatar?.react(card ? "wrong" : "right");
   if (card) {
     addCard(card);
     session.carded = true;
@@ -472,6 +485,7 @@ $("login-form").addEventListener("submit", async (event) => {
 });
 $("start").addEventListener("click", () => void start("full"));
 $("start-short").addEventListener("click", () => void start("short"));
+$("start-story").addEventListener("click", () => void start("story"));
 $("start-talk").addEventListener("click", () => void start("talk"));
 setUpPractice(() => home, () => void refreshHome().catch(showHomeError));
 const settings = $<HTMLFormElement>("settings");

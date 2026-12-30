@@ -157,6 +157,23 @@ export async function chat(apiKey: string, prompt: string, messages: ChatMessage
   return { ...(JSON.parse(answer) as ChatReply), ...usage };
 }
 
+const pairs = { type: "ARRAY", items: { type: "OBJECT", properties: { french: text, english: text }, required: ["french", "english"] } };
+const STORY_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    title: text, names: { type: "ARRAY", items: text }, words: pairs, lines: pairs,
+    questions: { type: "ARRAY", items: { type: "OBJECT", properties: { question: text, answer: text }, required: ["question", "answer"] } },
+  },
+  required: ["title", "names", "words", "lines", "questions"],
+  propertyOrdering: ["title", "names", "words", "lines", "questions"],
+};
+/** Writes a story as JSON. The caller checks it. */
+export async function tell(apiKey: string, prompt: string, request: string, fetcher: typeof fetch = fetch) {
+  const config = { responseMimeType: "application/json", responseSchema: STORY_SCHEMA, maxOutputTokens: 4000, thinkingConfig: { thinkingLevel: "low" } };
+  const { text: answer, ...usage } = await askTextModel(apiKey, prompt, [{ role: "user", parts: [{ text: request }] }], config, fetcher, CHAT_MODEL);
+  return { raw: JSON.parse(answer) as unknown, ...usage };
+}
+
 /**
  * A second listener. The live model tends to hear what it expects, and praises small slips such as "une café".
  * It is not told what the teacher asked for: with that, it wrote down the expected phrase instead of the spoken one.

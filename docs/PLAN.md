@@ -156,6 +156,14 @@ Her breaths differ in length and depth, and she takes one before a phrase. Her t
 **Milestone 10 is built.** There are a bookshop, a park and a train beside the café. Each unit has its place, and a free conversation can happen
 anywhere. A place is a folder that Blender writes, and the app finds it by itself.
 
+**Milestone 11, as agreed on 2026-12-29:** listening stories, in some daily lessons and behind their own button. The pace stays as it is.
+Left out for now: making your own sentences, scenes with a goal, and units after the twentieth.
+
+**Milestone 11 is built.** Every second daily lesson has a one-minute story with two questions, in place of the second round of the scene. The Story
+button gives a longer one, about four minutes. `gemini-3.6-flash` writes each story from phrases the student has met, code checks the words, and a
+second pass corrects the French. That takes 3 to 7 seconds while Camille loads, and costs about $0.01. She reads it word for word, and afterwards
+the text can be read on the start page.
+
 **To settle before milestone 12**
 - **Camille's license.** Epic allows MetaHumans in other engines, but its pages do not say whether a converted GLB may be
   handed out inside an app. Read the current EULA or ask Epic. The fallback is an avatar with a free license, such as `mpfb.glb`.

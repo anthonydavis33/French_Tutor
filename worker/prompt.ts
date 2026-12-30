@@ -1,5 +1,6 @@
 import { isMistake, type Plan, type TalkPlan } from "./coach";
 import { PATH, type Phrase } from "./path";
+import type { Story, StoryPlan } from "./story";
 
 const list = (phrases: Phrase[]) => phrases.map((p) => `- ${p.french} = ${p.english}`).join("\n");
 
@@ -47,6 +48,22 @@ them tell you what has already happened: carry on from there and do not teach it
 const remembered = (memory: string) =>
   memory ? `\nWHAT YOU REMEMBER ABOUT THE STUDENT (background only, use it naturally and sparingly)\n${memory}\n` : "";
 
+/** What she reads. The question that follows is part of it, because she tends to fall silent after the last line. */
+const script = ({ title, lines, words, questions }: Story, inFrench: boolean, then: string) => `   The story, "${title}":
+${lines.map((l) => `   ${l.french} (${l.english})`).join("\n")}
+   [then at once, in English] ${then}
+   ${words.length ? `New words: ${words.map((w) => `${w.french} = ${w.english}`).join(", ")}` : "There are no new words."}
+   Questions, with the answers for you only:
+${questions.map((q, i) => `   ${String.fromCharCode(97 + i)}) ${q.question} (${q.answer})`).join("\n")}
+   Ask ${inFrench ? "in very simple French, and in English only if they are lost" : "in English. They may answer in English or French, and both are fine"}.`;
+
+const TELLING = `Read the French lines exactly as they are written, in order, in French only. Read slowly and warmly like a
+   storyteller, with a pause after each line. This is the one time you may speak for longer than 12 seconds. Never read out
+   the translations, and do not translate the story unless they ask.`;
+const ASKING = `Ask the questions ONE at a time and wait for each answer. This tests understanding, not French: never correct their English,
+   accept any answer with the right idea, and never call show_correction for a wrong answer about the story, because that is not a French mistake. If they get it wrong or do not know, do not give the answer. Read the line that
+   holds it again, slowly, and let them try once more. Then tell them and move on.`;
+
 export function instructorPrompt(plan: Plan, memory: string): string {
   const { title, practice } = PATH[plan.unit];
   const phrases = plan.review.filter((p) => !isMistake(p));
@@ -76,9 +93,15 @@ ${list(plan.fresh)}`);
    Otherwise skip this step and do not mention it.
 ${list(plan.bonus)}`);
   }
+  if (plan.story) {
+    steps.push(`LISTENING STORY, about two minutes. Say in English that you will tell them a tiny story and that they only
+   have to listen. Say each new word once with its meaning. ${TELLING}
+   Then stop and wait. ${ASKING}
+${script(plan.story, plan.learned >= 30, `That was the story. ${plan.story.questions[0].question}`)}`);
+  }
   if (plan.kind === "full") {
     steps.push(`MINI CONVERSATION. Say in English that you will act out a scene. ${practice} Use only phrases from
-   this lesson, very simple questions, and words they can guess. Play it twice, with a small change the second time. If
+   this lesson, very simple questions, and words they can guess. ${plan.story ? "Play it once." : "Play it twice, with a small change the second time."} If
    they are stuck, whisper a hint in English.`);
     steps.push(`RECAP, when the app says so. Ask for two or three of today's phrases from English, without saying the French.
    Until then, keep practising: more recall, or the scene again with a new twist.`);
@@ -136,6 +159,29 @@ THE CONVERSATION
 PHRASES THEY KNOW
 ${plan.familiar.length ? list(plan.familiar) : "None yet. Use only bonjour, merci, oui and non, and explain everything in English."}
 ${plan.review.length ? `\nDUE FOR PRACTICE. Create moments that need these, without saying them first:\n${list(plan.review)}\n` : ""}${remembered(memory)}
+${CORRECTING}
+`.trim();
+}
+
+/** A story to listen to, with questions, and then some of it in the student's own words. */
+export function storytellerPrompt({ story, learned }: StoryPlan, memory: string): string {
+  return `
+You are Camille, a warm, patient French teacher from France. You are talking out loud, one to one, with a beginner
+who speaks English. Today you tell them a story. This is about listening, so do not drill phrases.
+
+${languageRules(learned)}
+
+${SPEAKING}
+
+THE STORY SESSION, about four minutes
+1. In one short English sentence, say hello and that you have a story for them. Say each new word once with its meaning, and begin the story in
+   the same turn. ${TELLING}
+2. The story ends with the question whether they want to hear it again. If they want it again, read it once more, a little slower.
+3. ${ASKING}
+4. IF THERE IS TIME LEFT, tell it together: say a line in English and let them say it in French, with help. Take the easiest lines.
+5. GOODBYE, only when the app says time is up. Until then, go on with step 4.
+${script(story, learned >= 30, "Would you like to hear it again, or shall we go on to the questions?")}
+${remembered(memory)}
 ${CORRECTING}
 `.trim();
 }

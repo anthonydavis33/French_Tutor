@@ -1,5 +1,6 @@
 import { createEmptyCard, fsrs, Rating, type Card } from "ts-fsrs";
 import { PATH, PHRASES, type Phrase } from "./path";
+import type { Story } from "./story";
 
 /** What is saved about each phrase the student has met. Dates are the student's local day, YYYY-MM-DD. */
 export interface Known extends Phrase {
@@ -14,7 +15,7 @@ export interface Correction { said: string; better: string; reason: string }
 export type Outcome = "recalled" | "repeated";
 export type LessonKind = "full" | "short";
 /** Voice sessions. "talk" is free conversation. */
-export type Kind = LessonKind | "talk";
+export type Kind = LessonKind | "talk" | "story";
 
 export const DAYS_TO_LEARN = 2;
 export const isLearned = (phrase: Known) => phrase.recallDays >= DAYS_TO_LEARN;
@@ -24,7 +25,7 @@ const scheduler = fsrs({ enable_short_term: false, enable_fuzz: false, maximum_i
 const noon = (day: string) => new Date(`${day}T12:00:00Z`);
 const toDay = (date: Date) => date.toISOString().slice(0, 10);
 
-const plain = (text: string) =>
+export const plain = (text: string) =>
   ` ${text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/œ/g, "oe").replace(/€/g, " euros").replace(/[^a-z0-9]+/g, " ").trim()} `;
 
 /** Which phrases occur in some text. Longer ones first, so "très bien, merci" does not also count as "merci". */
@@ -91,6 +92,7 @@ export interface Plan {
   review: Phrase[];
   fresh: Phrase[];
   bonus: Phrase[]; // only if today is going well
+  story?: Story; // something to listen to
   learned: number;
   lastDay: string;
 }
