@@ -95,7 +95,9 @@ To check any avatar without changing it, run `npm run avatar -- check <file.glb>
 ## What will look different from Unreal
 
 - Skin and eyes use simpler web materials, so expect a good game character rather than Unreal's close-up quality.
-- Fine wrinkles and lip corrections are lost, and `tongueOut` is missing.
+- Fine wrinkles and lip corrections are lost.
+- The joints of her tongue are lost too, so the converter adds three shapes of its own: `tongueTip`, `tongueTeeth` and `tongueBack`.
+  An avatar without them still works, but its tongue stays still.
 - Hair is made of flat cards, so fine strands still look slightly rough up close. It is lit as strands, like in Unreal, but its shadow on itself is estimated from an egg shape instead of traced.
 - That lighting needs the `_Tangent` picture of the hair in `01-glb/textures`, and takes the hair colour from `01-glb/mh_manifest.json`. Without the picture, the converter says so and the hair is lit like cloth.
 - MetaHuman lips part when they roll in, so the converter uses its own speech shapes on MetaHumans.

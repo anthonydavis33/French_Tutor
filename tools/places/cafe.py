@@ -17,7 +17,7 @@ brass = material("brass", (0.83, 0.55, 0.2), 0.24, 1)
 steel = material("steel", (0.75, 0.75, 0.76), 0.18, 1)
 china = material("china", (0.9, 0.88, 0.84), 0.12, coat=0.6)
 coffee = material("coffee", (0.05, 0.016, 0.005), 0.12, coat=0.5)
-crema = material("crema", (0.42, 0.2, 0.06), 0.4)
+crema = material("crema", (0.23, 0.085, 0.022), 0.4)
 pastry = material("pastry", (0.62, 0.27, 0.07), 0.42, noise=0.9, scale=26, stretch=(3, 1, 1), bump=0.35, coat=0.15)
 leaf = material("leaf", (0.05, 0.17, 0.035), 0.45, noise=0.4)
 clay = material("clay", (0.5, 0.2, 0.1), 0.75, noise=0.3)
@@ -176,22 +176,29 @@ def table(x, y, r, z, top=marble):
     return parts
 
 
-def cup(x, y, z, turn=0.0, scale=1.0):
-    s = scale
-    parts = [lathe((x, y, z), [(0.001, 0.004 * s), (0.04 * s, 0.004 * s), (0.075 * s, 0.014 * s), (0.077 * s, 0.017 * s), (0.04 * s, 0.009 * s), (0.001, 0.009 * s)], china, 64),
-             lathe((x, y, z + 0.009 * s), [(0.001, 0), (0.022 * s, 0), (0.024 * s, 0.006 * s), (0.036 * s, 0.02 * s), (0.043 * s, 0.056 * s), (0.041 * s, 0.057 * s), (0.034 * s, 0.022 * s), (0.001, 0.01 * s)], china, 64)]
-    lathe((x, y, z + 0.054 * s), [(0.001, 0), (0.034 * s, 0), (0.0405 * s, 0.0002)], crema, 64)
-    a = turn
-    out = Vector((math.cos(a), math.sin(a), 0))
-    parts.append(tube([tuple(Vector((x, y, z)) + out * r * s + Vector((0, 0, h * s))) for r, h in
-                       ((0.038, 0.052), (0.055, 0.058), (0.066, 0.045), (0.058, 0.03), (0.036, 0.026))], 0.0042 * s, china))
-    return parts
+SAUCER = 0.009  # the cup stands this high above the table
+
+
+def saucer(x, y, z):
+    return lathe((x, y, z), [(0.001, 0.004), (0.04, 0.004), (0.075, 0.014), (0.077, 0.017), (0.04, SAUCER), (0.001, SAUCER)], china, 64)
+
+
+def cup(x, y, z, turn=0.0):
+    """Its handle points along x. `turn` turns it from there."""
+    out = Vector((math.cos(turn), math.sin(turn), 0))
+    bowl = [(0.026 + 0.017 * math.sin(math.pi / 2 * i / 14) ** 0.7, 0.005 + 0.082 * (1 - math.cos(math.pi / 2 * i / 14)) ** 0.9) for i in range(15)]
+    inside = [(max(0.001, r - 0.0025), h + 0.0035) for r, h in reversed(bowl[:-1])]
+    return [lathe((x, y, z), [(0.001, 0), (0.022, 0), *bowl, (0.0425, 0.0882), (0.0412, 0.0882), *inside, (0.001, 0.0085)], china, 64),
+            lathe((x, y, z + 0.074), [(0.001, 0), (0.034, 0), (0.0412, 0.0002)], crema, 64),
+            tube([tuple(Vector((x, y, z)) + out * r + Vector((0, 0, h))) for r, h in
+                  ((0.038, 0.074), (0.058, 0.078), (0.072, 0.063), (0.071, 0.043), (0.058, 0.028), (0.034, 0.03))], 0.0042, china)]
 
 
 # Tables in the room
 for x, y in ((-1.15, 2.15), (0.15, 3.1)):
     table(x, y, 0.3, 0.72)
-    cup(x + 0.08, y - 0.05, 0.72)
+    saucer(x + 0.08, y - 0.05, 0.72)
+    cup(x + 0.08, y - 0.05, 0.72 + SAUCER)
 chair(-1.55, 1.75, 2.4)
 chair(-0.62, 2.3, -1.4)
 chair(-1.3, 2.8, 0.2)
@@ -203,7 +210,7 @@ plant((4.85, 3.9, 0), 1.7, 0.7, 70, leaf, clay)
 
 # Her table. Everything here stands in front of her.
 front = table(0, -0.62, 0.43, TABLE)  # leaves room for her elbows
-front += cup(0.29, -0.40, TABLE, -0.5)
+front.append(saucer(0.29, -0.40, TABLE))  # the cup is hers to pick up, so the app draws it
 tube([(0.235, -0.47, TABLE + 0.016), (0.255, -0.44, TABLE + 0.018), (0.3, -0.462, TABLE + 0.02), (0.34, -0.47, TABLE + 0.019)], 0.0028, steel)
 px, py = -0.29, -0.42
 front.append(lathe((px, py, TABLE), [(0.001, 0.003), (0.06, 0.003), (0.1, 0.014), (0.102, 0.017), (0.06, 0.008), (0.001, 0.008)], china, 64))
@@ -218,4 +225,6 @@ export(os.path.abspath(sys.argv[sys.argv.index("--") + 1]), front,
        height=int(sys.argv[sys.argv.index("--height") + 1]) if "--height" in sys.argv else 1440,
        samples=int(sys.argv[sys.argv.index("--samples") + 1]) if "--samples" in sys.argv else 200,
        extras={"tableEdge": 0.19, "tableRadius": 0.43, "steam": [0.29, -0.40, TABLE + 0.07], "key": {"color": "#fff1e0", "intensity": 3.6, "from": [-1.9, 1.1, 1.9]},
-               "rim": {"color": "#ffdcae", "intensity": 3, "from": [-2, 1.3, -1.5]}, "around": 1.3, "fill": 0.2})
+               "rim": {"color": "#ffdcae", "intensity": 3, "from": [-2, 1.3, -1.5]}, "around": 1.3, "fill": 0.2,
+               "cup": {"at": [0.29, -0.40, TABLE + SAUCER], "handle": 0.35}},
+       cup=lambda: cup(0, 0, 0))

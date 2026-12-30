@@ -1,12 +1,12 @@
 import { TalkingHead } from "@met4citizen/talkinghead";
-import type { Object3D } from "three";
+import type { Object3D, SkinnedMesh, Vector3 } from "three";
 import { lightHair } from "./strands";
 import type { Player } from "./audio/player";
-import { type Arm, conjugate, fingerAngles, fromAngles, type Hand, type Quat, reach, rotate, type Table, times, type Vec } from "./arms";
+import { type Arm, conjugate, crook, fingerAngles, fromAngles, type Hand, type Quat, reach, rotate, type Table, times, type Vec } from "./arms";
 import { addTwist } from "./forearms";
 import { hangHair } from "./hair";
 import { ease } from "./lips/lips";
-import { type Mood, Motion } from "./motion";
+import { type Mood, Motion, type Verdict } from "./motion";
 import type { Place } from "./place";
 import { furnish, lightUp, type Stage } from "./stage";
 
@@ -20,9 +20,11 @@ async function avatarConfig(): Promise<Record<string, unknown>> {
   throw new Error("No avatar configuration found");
 }
 
-export interface Avatar { /** The student's voice, so that she can react to it. */ hear(pcm: Int16Array): void; close(): void }
+export interface Avatar { /** The student's voice, so that she can react to it. */ hear(pcm: Int16Array): void; /** Shows on her face how an answer went. */ react(verdict: Verdict): void; close(): void }
 const EYE_TURN = 0.65; // radians that a look shape at full strength turns the eye, measured on Camille
 const EYE_TURN_UP = 0.45;
+const SHRUG = 0.05; // radians that a full breath lifts her shoulders
+const LIPS = 0.068; // metres from her eyes down to where her lips meet
 
 /** Loads the configured avatar and moves its mouth with the player's voice. */
 export async function createAvatar(element: HTMLElement, player: Player, mood: () => Mood = () => "idle", place?: Place): Promise<Avatar> {
@@ -43,8 +45,8 @@ export async function createAvatar(element: HTMLElement, player: Player, mood: (
     avatarMute: true,
   });
   head.scene.environmentIntensity = (place?.around ?? 0.55) * light; // the default room washes out skin
-  // The library moves the head, eyes and face at random. Only its breathing stays, because motion.ts ties the rest to the talk.
-  for (const mood of Object.values(head.animMoods)) mood.anims = mood.anims.filter(({ name }) => name === "breathing");
+  // The library moves the head, eyes and face at random. None of that stays, because motion.ts ties it to the talk.
+  for (const mood of Object.values(head.animMoods)) mood.anims = [];
   head.mtRandomized = ["browInnerUp"]; // may not be empty. Motion sets this one on every picture, so the random value never shows
   head.poseName = "straight";
   if (place) {
@@ -59,7 +61,23 @@ export async function createAvatar(element: HTMLElement, player: Player, mood: (
 
   const { move: moveArms, sitAt } = arms(head);
   const motion = new Motion();
-  const settle = place && await seat(head, place, (...seat) => motion.sitAt(sitAt(...seat)));
+  let lips: (() => Vec) | undefined; // for the cup
+  const settle = place && await seat(head, place, (table, shoulders, eye) => {
+    const { height, size, seen } = sitAt(table, shoulders);
+    if (!place.cup) return motion.sitAt(height);
+    const [x, y, z] = place.cup.at;
+    const side = x > 0 ? "left" : "right";
+    const at = ([x, y, z]: Vec) => Object.assign(head.camera.position.clone(), { x, y, z });
+    const outwards = ([x, y, z]: Vec): Vec => [side === "left" ? x : -x, y, z];
+    const face = head.armature.getObjectByName("Head")!;
+    const mouth = face.worldToLocal(at(lipsOf(head, eye)));
+    lips = () => { const { x, y, z } = face.localToWorld(mouth.clone()); return outwards(seen([x, y, z])); };
+    motion.sitAt(height, {
+      side, handle: side === "left" ? place.cup.handle : Math.PI - place.cup.handle,
+      home: outwards(seen([eye[0] + x, eye[1] - place.eye + z, eye[2] - y])), mouth: lips(), size, crook: crookOf(head, side === "left" ? "Left" : "Right"),
+    });
+  });
+  const cupHand = head.armature.getObjectByName(place?.cup && place.cup.at[0] < 0 ? "RightHand" : "LeftHand")! as unknown as Object3D;
   lightHair(head.armature as unknown as Object3D);
   const swing = hangHair(head.armature as unknown as Object3D);
   let clock = 0;
@@ -70,16 +88,18 @@ export async function createAvatar(element: HTMLElement, player: Player, mood: (
   };
   head.opt.update = (ms) => {
     const dt = ms / 1000;
-    const lips = player.mouth();
-    for (const [name, value] of Object.entries(lips.mouth)) {
+    const voice = player.mouth();
+    for (const [name, value] of Object.entries(voice.mouth)) {
       mouth[name] = ease(mouth[name] ?? 0, value, dt);
       set(name, mouth[name] < 0.001 ? 0 : mouth[name]);
     }
-    const { face, gaze, hands } = motion.update(dt, mood(), player.playing ? lips.speech : undefined);
-    for (const [name, value] of Object.entries(face)) set(name, value);
-    moveArms(hands.left, hands.right);
+    if (lips) motion.mouthAt(lips());
+    const { face, gaze, hands, breath, cup } = motion.update(dt, mood(), player.playing ? voice.speech : undefined);
+    for (const [name, value] of Object.entries(face)) set(name, value + (mouth[name] ?? 0));
+    set("chestInhale", breath);
+    moveArms(hands.left, hands.right, breath);
     swing?.(dt);
-    settle?.((clock += dt));
+    settle?.((clock += dt), dt, cup && { ...cup, hand: cupHand });
     // Her eyes stay on the camera while her head moves, plus wherever she glances.
     const camera = head.objectHead.worldToLocal(head.camera.position.clone());
     const eye = head.armature.getObjectByName("LeftEye")!.position;
@@ -92,13 +112,14 @@ export async function createAvatar(element: HTMLElement, player: Player, mood: (
     set("eyesLookDown", Math.max(0, y / EYE_TURN));
     set("eyesLookUp", Math.max(0, -y / EYE_TURN_UP));
   };
-  if (import.meta.env.DEV) Object.assign(window, { head });
+  if (import.meta.env.DEV) Object.assign(window, { head, motion });
 
   // The first pictures are slow, because the graphics card has to prepare everything. Get them done before she is shown.
   for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
 
   return {
     hear: (pcm) => motion.hear(pcm),
+    react: (verdict) => motion.react(verdict),
     close() {
       head.stop();
       element.replaceChildren();
@@ -110,7 +131,7 @@ export async function createAvatar(element: HTMLElement, player: Player, mood: (
 const sharpness = ({ clientWidth, clientHeight }: HTMLElement) => Math.max(1, Math.min(2, Math.sqrt(6e6 / (clientWidth * clientHeight || 1))));
 
 /** Puts her on a chair in a place. She really stands, but the table hides that. */
-async function seat(head: TalkingHead, place: Place, sitAt: (table: Table, shoulders: Vec) => void) {
+async function seat(head: TalkingHead, place: Place, sitAt: (table: Table, shoulders: Vec, eye: Vec) => void) {
   const { scene, camera } = head as unknown as Stage;
   scene.updateMatrixWorld(true);
   const part = (name: string) => scene.getObjectByName(name)!;
@@ -121,12 +142,33 @@ async function seat(head: TalkingHead, place: Place, sitAt: (table: Table, shoul
   head.controls.enabled = false;
   head.controls.update = () => {};
   const shoulders = at("LeftArm").add(at("RightArm")).multiplyScalar(0.5);
-  sitAt({ height: eye.y - place.eye + place.table - shoulders.y, edge: eye.z + place.tableEdge - shoulders.z, radius: place.tableRadius }, [shoulders.x, shoulders.y, shoulders.z]);
+  sitAt({ height: eye.y - place.eye + place.table - shoulders.y, edge: eye.z + place.tableEdge - shoulders.z, radius: place.tableRadius }, [shoulders.x, shoulders.y, shoulders.z], [eye.x, eye.y, eye.z]);
   return furnish(head as unknown as Stage, place, { eye, hands: [part("LeftHandMiddle1"), part("RightHandMiddle1")] });
 }
 
+/** The front of her lips. Faces differ, so it is measured on the skin. */
+function lipsOf(head: TalkingHead, eye: Vec): Vec {
+  const at: Vec = [eye[0], eye[1] - LIPS, -Infinity];
+  const spot = head.camera.position.clone() as Vector3;
+  (head.armature as unknown as Object3D).traverse((thing) => {
+    const mesh = thing as SkinnedMesh;
+    if (!mesh.isSkinnedMesh || mesh.morphTargetDictionary?.mouthPucker === undefined) return;
+    for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
+      const { x, y, z } = mesh.localToWorld(mesh.getVertexPosition(i, spot));
+      if (Math.abs(x - at[0]) < 0.008 && Math.abs(y - at[1]) < 0.007 && z > at[2]) at[2] = z;
+    }
+  });
+  return Number.isFinite(at[2]) ? at : [at[0], at[1], eye[2] + 0.04];
+}
+
+/** Where a handle lies in her hand. Outwards is to the side of her little finger, for both hands. */
+function crookOf(head: TalkingHead, name: "Left" | "Right"): Vec {
+  const [knuckle, next] = [1, 2].map((i) => head.armature.getObjectByName(`${name}HandIndex${i}`)!.position);
+  return crook([name === "Left" ? knuckle.x : -knuckle.x, knuckle.y, knuckle.z], next.y);
+}
+
 /** Prepares her arms. The result places both hands, and has to run on every picture because the library resets the pose. */
-function arms(head: TalkingHead): { move(left: Hand, right: Hand): void; /** Keeps her arms clear of a table. Returns its height in the units of the hand shapes. */ sitAt(table: Table, shoulders: Vec): number } {
+function arms(head: TalkingHead): { move(left: Hand, right: Hand, breath: number): void; /** Keeps her arms clear of a table. Returns its height in the units of the hand shapes, and how to turn places into them. */ sitAt(table: Table, shoulders: Vec): { height: number; /** Metres in one of those units. */ size: number; seen(at: Vec): Vec } } {
   const bone = (name: string) => head.armature.getObjectByName(name)!;
   const vec = ({ x, y, z }: { x: number; y: number; z: number }): Vec => [x, y, z];
   const length = (name: string) => Math.hypot(...vec(bone(name).position));
@@ -138,10 +180,18 @@ function arms(head: TalkingHead): { move(left: Hand, right: Hand): void; /** Kee
   const midpoint = (a: Vec, b: Vec) => a.map((n, i) => (n + b[i]) / 2) as Vec;
   let table: Table | undefined;
   let seat: Vec | undefined; // between her shoulders, at the moment she sat down
-  const sitAt = (at: Table, shoulders: Vec) => { table = at; seat = shoulders; return (at.height * 0.5) / (sides[0].upper + sides[0].fore); };
-  const move = (...hands: [Hand, Hand]) => {
-    const roots = sides.map(({ name }) => {
+  const sitAt = (at: Table, shoulders: Vec) => {
+    table = at;
+    seat = shoulders;
+    const size = (sides[0].upper + sides[0].fore) / 0.5;
+    return { height: at.height / size, size, seen: (place: Vec) => place.map((n, i) => (n - shoulders[i]) / size) as Vec };
+  };
+  const move = (left: Hand, right: Hand, breath: number) => {
+    const hands = [left, right];
+    const roots = sides.map(({ name, side }) => {
       const shoulder = bone(`${name}Shoulder`);
+      const rest = shoulder.quaternion;
+      set(`${name}Shoulder`, times(fromAngles([0, 0, side * SHRUG * breath]), [rest.x, rest.y, rest.z, rest.w])); // shoulders rise with a breath
       if (table) { // hands belong to the room, so they stay where they lie while she breathes and leans
         const { x, y, z, w } = shoulder.getWorldQuaternion(shoulder.quaternion.clone());
         return { turn: [x, y, z, w] as Quat, at: vec(bone(`${name}Arm`).getWorldPosition(shoulder.position.clone())) };

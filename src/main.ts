@@ -249,7 +249,7 @@ async function start(kind: Kind) {
         updateText();
         if (who === "her" && !holding && !dropOldReply) player.lips.read(text);
       },
-      onCorrection(correction) { if (!running?.carded) addCard(correction); },
+      onCorrection(correction) { if (!running?.carded) { addCard(correction); running?.avatar?.react("wrong"); } },
       onReplyEnd() {
         player.lips.finish();
         replyOpen = dropOldReply = false;
@@ -362,6 +362,7 @@ async function listenCheck(session: Running, id: number): Promise<Heard | null> 
 }
 
 function notHeard() {
+  running?.avatar?.react("unsure");
   releasedAt = 0;
   status("yours", "I did not catch that", "Hold [Space] and try again");
 }
@@ -386,6 +387,7 @@ async function release() {
   if (running !== session || checking !== id) return; // ended, or the button was pressed again
   checking = 0;
   const card = heard && cardFor(heard);
+  if (heard?.said.trim()) session.avatar?.react(card ? "wrong" : "right");
   if (card) {
     addCard(card);
     session.carded = true;

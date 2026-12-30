@@ -148,6 +148,11 @@ The room was modelled for this app. The sound is a real café recording under CC
 **Milestone 8 is built.** The café is the backdrop of every screen. Today's lesson, the week and extra practice are on the left, and the
 path is a menu on the right. Settings open in their own window, which also holds the transcript and measurements of the last lesson.
 
+**Milestone 9 is built.** She rests her hands in different ways, shifts in her seat, looks around the café while she waits, and drinks from her
+cup. She takes in an answer before she thinks about it, and her face shows how it went before she speaks.
+Her breaths differ in length and depth, and she takes one before a phrase. Her tongue moves with t, d, n, l, k, r and th. A simulated ten-minute lesson in
+`test/sip.test.ts` checks for jumps, frozen moments and a cup in the way.
+
 **To settle before milestone 12**
 - **Camille's license.** Epic allows MetaHumans in other engines, but its pages do not say whether a converted GLB may be
   handed out inside an app. Read the current EULA or ask Epic. The fallback is an avatar with a free license, such as `mpfb.glb`.

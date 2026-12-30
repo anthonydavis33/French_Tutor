@@ -1,4 +1,5 @@
 import type { Accessor, Document, Node, Primitive } from "@gltf-transform/core";
+import { KHRMaterialsSpecular } from "@gltf-transform/extensions";
 import {
   apply, compose, conjugate, invert, length, multiply, multiplyQuat, normalize, position, rotationBetween, rotationOf, sub,
   identity, type Mat4, type Quat, type Vec3,
@@ -7,6 +8,8 @@ import { ARKIT, BONES, helperBone, LIMB, METAHUMAN_VISEMES, PARENT, shapeName, t
 
 const MIN_MOVE = 1e-5; // metres. Face shapes that move nothing further than this are dropped.
 const TONGUE_DROP: Vec3 = [0, -0.012, -0.006]; // metres when the jaw is fully open
+
+const TONGUE = ["tongueTip", "tongueTeeth", "tongueBack"];
 
 type Floats = Float32Array<ArrayBuffer>;
 
@@ -101,7 +104,8 @@ export function convert(document: Document, reference: Rig): string[] {
         .map((n) => [read(primitive.getAttribute(`JOINTS_${n}`)!), read(primitive.getAttribute(`WEIGHTS_${n}`)!)]);
       const loose = !jointMatrices || !sets.length;
       const isTongue = skin?.listJoints().map((joint) => /^FACIAL_.*Tongue/.test(joint.getName())) ?? [];
-      const tongue = isTongue.includes(true) ? new Float32Array(count) : undefined;
+      const ownTongue = /tongue/i.test(`${node.getName()} ${material?.getName()}`);
+      const tongue = ownTongue ? new Float32Array(count).fill(1) : isTongue.includes(true) ? new Float32Array(count) : undefined;
       let looseBone = "";
       if (loose) {
         looseBone = owner(node) ?? "Head";
@@ -115,7 +119,7 @@ export function convert(document: Document, reference: Rig): string[] {
           for (const [j, w] of sets) for (let k = v * 4; k < v * 4 + 4; k++) {
             if (!w[k]) continue;
             total += w[k];
-            if (tongue && isTongue[j[k]]) tongue[v] += w[k];
+            if (tongue && !ownTongue && isTongue[j[k]]) tongue[v] += w[k];
             const bone = jointBones![j[k]];
             byBone.set(bone, (byBone.get(bone) ?? 0) + w[k]);
             for (let n = 0; n < 16; n++) matrix[n] += w[k] * jointMatrices![j[k]][n];
@@ -215,6 +219,8 @@ export function convert(document: Document, reference: Rig): string[] {
         shapes.set(name, { move: turn(move, false), tilt: tilt ? turn(tilt, false).map((n) => n / unit) : undefined });
       });
       if (normal) primitive.setAttribute("NORMAL", accessor(turn(normal, true), "VEC3"));
+      // Without shadows, light also shines on the back of a wet tongue, which looks like grey dust.
+      if (tongue) primitive.getMaterial()?.setMetallicRoughnessTexture(null).setMetallicFactor(0).setRoughnessFactor(0.6).setExtension("KHR_materials_specular", document.createExtension(KHRMaterialsSpecular).createSpecular().setSpecularFactor(0.25));
       if (tongue) primitive.setAttribute("COLOR_0", accessor(mouthShade(read(primitive.getAttribute("POSITION")!)), "VEC3"));
       primitive.setAttribute("TANGENT", null); // three.js works these out by itself
       for (const n of [1, 2, 3]) primitive.setAttribute(`JOINTS_${n}`, null).setAttribute(`WEIGHTS_${n}`, null);
@@ -229,7 +235,9 @@ export function convert(document: Document, reference: Rig): string[] {
 
       // A MetaHuman's tongue stays high and fills the open mouth, so let it sink with the jaw.
       const jaw = shapes.get("jawOpen");
-      if (tongue && jaw) tongue.forEach((amount, v) => TONGUE_DROP.forEach((n, axis) => { jaw.move[v * 3 + axis] += n * amount; }));
+      if (tongue && jaw && visemes === METAHUMAN_VISEMES) tongue.forEach((amount, v) => TONGUE_DROP.forEach((n, axis) => { jaw.move[v * 3 + axis] += n * amount; }));
+
+      if (tongue) for (const [name, move] of Object.entries(tongueShapes(positions, tongue))) if (!shapes.has(name)) shapes.set(name, { move });
 
       for (const [viseme, recipe] of Object.entries(visemes)) {
         const used = Object.entries(recipe).filter(([name]) => shapes.has(name));
@@ -318,6 +326,24 @@ export function freshTilt(rest: { positions: ArrayLike<number>; normals: ArrayLi
     normalize(sum).forEach((n, k) => { tilt[v * 3 + k] = old[v * 3 + k] * (1 - amount) + (n - normals[v * 3 + k]) * amount; });
   });
   return tilt;
+}
+
+/** Exports lose the tongue's own joints, so these three shapes bend it by how far each point lies from its root to its tip. */
+function tongueShapes(positions: Floats, tongue: Floats): Record<string, Floats> {
+  const depths = [...tongue].flatMap((amount, v) => (amount > 0.5 ? [positions[v * 3 + 2]] : []));
+  const [root, tip] = [depths.reduce((a, b) => Math.min(a, b)), depths.reduce((a, b) => Math.max(a, b))];
+  const rise = (from: number, to: number, x: number) => { const n = Math.min(1, Math.max(0, (x - from) / (to - from))); return n * n * (3 - 2 * n); };
+  const bend = (move: (along: number) => Vec3) => {
+    const out = new Float32Array(positions.length);
+    tongue.forEach((amount, v) => { if (amount) move((positions[v * 3 + 2] - root) / (tip - root || 1)).forEach((n, k) => { out[v * 3 + k] = n * Math.min(1, amount); }); });
+    return out;
+  };
+  const [up, out, back] = TONGUE;
+  return { // in metres
+    [up]: bend((s) => [0, 0.011 * rise(0.35, 1, s), -0.002 * rise(0.5, 1, s)]),
+    [out]: bend((s) => [0, 0.005 * rise(0.3, 1, s), 0.013 * rise(0, 0.8, s)]),
+    [back]: bend((s) => [0, 0.008 * Math.exp(-(((s - 0.35) / 0.25) ** 2)) - 0.003 * rise(0.6, 1, s), -0.003 * rise(0.3, 1, s)]),
+  };
 }
 
 /** The app casts no shadows, so back teeth would glow at the corners of her mouth. This darkens the mouth towards the throat. */

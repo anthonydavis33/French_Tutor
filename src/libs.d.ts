@@ -4,7 +4,7 @@ declare module "@met4citizen/talkinghead" {
   interface Turn { x: number; y: number; z: number; w: number; set(x: number, y: number, z: number, w: number): void; clone(): Turn }
   interface Thing {
     position: Point; quaternion: Turn;
-    worldToLocal(point: Point): Point; getWorldPosition(into: Point): Point; getWorldQuaternion(into: Turn): Turn; getObjectByName(name: string): Thing | undefined }
+    worldToLocal(point: Point): Point; localToWorld(point: Point): Point; getWorldPosition(into: Point): Point; getWorldQuaternion(into: Turn): Turn; getObjectByName(name: string): Thing | undefined }
   export class TalkingHead {
     constructor(node: HTMLElement, options: Record<string, unknown>);
     opt: { update: ((dt: number) => void) | null };
@@ -31,15 +31,15 @@ declare module "three" {
     x: number; y: number; z: number;
     constructor(x?: number, y?: number, z?: number);
     set(x: number, y: number, z: number): this; add(v: Vector3): this; copy(v: Vector3): this; clone(): Vector3; multiplyScalar(n: number): this;
-    length(): number; applyMatrix4(m: Matrix4): this; applyQuaternion(q: Quaternion): this; fromBufferAttribute(from: BufferAttribute, i: number): this;
+    length(): number; applyMatrix4(m: Matrix4): this; applyQuaternion(q: Quaternion): this; fromBufferAttribute(from: BufferAttribute, i: number): this; lerp(to: Vector3, amount: number): this;
   }
-  export class Quaternion { x: number; y: number; z: number; w: number; copy(q: Quaternion): this; set(x: number, y: number, z: number, w: number): this }
+  export class Quaternion { x: number; y: number; z: number; w: number; constructor(); clone(): Quaternion; invert(): this; copy(q: Quaternion): this; set(x: number, y: number, z: number, w: number): this }
   export class Object3D {
     name: string; matrixWorld: Matrix4;
     position: Vector3; scale: { setScalar(n: number): void }; quaternion: Quaternion; renderOrder: number;
     rotation: { x: number; set(x: number, y: number, z: number): void };
     add(...things: Object3D[]): this; traverse(each: (thing: Object3D) => void): void; getObjectByName(name: string): Object3D | undefined;
-    getWorldPosition(into: Vector3): Vector3; getWorldQuaternion(into: Quaternion): Quaternion; updateMatrixWorld(force?: boolean): void;
+    localToWorld(point: Vector3): Vector3; getWorldPosition(into: Vector3): Vector3; getWorldQuaternion(into: Quaternion): Quaternion; updateMatrixWorld(force?: boolean): void;
   }
   export class Matrix4 {
     multiplyMatrices(a: Matrix4, b: Matrix4): this; premultiply(m: Matrix4): this; invert(): this;
@@ -66,7 +66,7 @@ declare module "three" {
   export class DirectionalLight extends Object3D { constructor(color: string, intensity: number) }
   export class PlaneGeometry { constructor(width: number, height: number) }
   export class Mesh<M extends Material = Material> extends Object3D { constructor(shape: PlaneGeometry, material: M); material: M }
-  export class SkinnedMesh extends Mesh { geometry: BufferGeometry; skeleton: Skeleton; bindMatrix: Matrix4; bind(skeleton: Skeleton, matrix: Matrix4): void; onBeforeRender: (renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera) => void }
+  export class SkinnedMesh extends Mesh { isSkinnedMesh?: boolean; morphTargetDictionary?: Record<string, number>; getVertexPosition(i: number, into: Vector3): Vector3; geometry: BufferGeometry; skeleton: Skeleton; bindMatrix: Matrix4; bind(skeleton: Skeleton, matrix: Matrix4): void; onBeforeRender: (renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera) => void }
   export class PMREMGenerator { constructor(renderer: WebGLRenderer); fromEquirectangular(map: Texture): { texture: Texture }; dispose(): void }
   export const EquirectangularReflectionMapping: number, CustomBlending: number, OneFactor: number, OneMinusSrcAlphaFactor: number;
 }

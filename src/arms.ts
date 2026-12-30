@@ -5,7 +5,7 @@
 export type Vec = [number, number, number];
 export type Quat = [number, number, number, number];
 /** Places are for an arm of 0.5 m from shoulder to wrist and are scaled to hers. x counts outwards on either side. */
-export interface Hand { at: Vec; /** Where the fingers point. */ fingers: Vec; /** Where the palm faces. */ palm: Vec; /** 0 flat to 1 fist. */ curl: number; /** Thumb and forefinger together, 0 to 1. */ pinch: number }
+export interface Hand { at: Vec; /** Where the fingers point. */ fingers: Vec; /** Where the palm faces. */ palm: Vec; /** 0 flat to 1 fist. */ curl: number; /** Thumb and forefinger together, 0 to 1. */ pinch: number; /** Around the handle of a cup, 0 to 1. */ grip?: number; /** How far the elbow swings out from where it hangs, in radians. */ lift?: number; /** Something she holds, in metres from the wrist: across the hand, along the fingers, out of the palm. It gets where it should be even if her wrist cannot turn all the way. */ hold?: Vec; /** How strictly, 0 to 1. */ steady?: number }
 
 export const add = (a: Vec, b: Vec, k = 1): Vec => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 export const scale = (a: Vec, k: number): Vec => [a[0] * k, a[1] * k, a[2] * k];
@@ -38,13 +38,31 @@ export interface Arm { side: 1 | -1; /** Where the upper arm begins. */ shoulder
 /** A round table, seen from between her shoulders, in metres. */
 export interface Table { height: number; /** Where its edge is closest to her. */ edge: number; radius: number }
 const THICK = [0.052, 0.036]; // from the middle of the forearm to its skin, at the elbow and at the wrist
-const BEND = 1.15, SIDEWAYS = 0.4; // radians that a relaxed wrist goes up or down, and to the side
+const BEND = 1.15, SIDEWAYS = 0.4, TO_LITTLE_FINGER = 0.65; // radians that a relaxed wrist goes up or down, and to either side
 
 /**
  * Rotations of the upper arm, forearm and hand, each as seen from the chest. `twist` is how far the hand turns around the
  * forearm. The skin has to spread it from the elbow to the wrist, as the two bones of a real forearm do.
  */
-export function reach({ side, shoulder, upper, fore }: Arm, hand: Hand, table?: Table): { arm: Quat; foreArm: Quat; twist: number; hand: Quat; elbow: Vec; wrist: Vec } {
+export function reach(arm: Arm, hand: Hand, table?: Table): Pose {
+  let pose = solve(arm, hand, table);
+  if (!hand.hold || !hand.steady) return pose;
+  const [across, along, out] = hand.hold;
+  const size = (arm.upper + arm.fore) / 0.5;
+  const fingers = unit(hand.fingers), palm = square(hand.palm, fingers);
+  const inHand = add(add(scale(cross(fingers, palm), across), fingers, along), palm, out);
+  const goal = add(scale(hand.at, size), inHand);
+  let at = hand.at;
+  for (let i = 0; i < 5; i++) {
+    const [x, y, z] = add(pose.wrist, rotate(pose.hand, [across * arm.side, along, out]));
+    at = add(at, add(goal, [x * arm.side, y, z], -1), (0.9 * hand.steady) / size);
+    pose = solve(arm, { ...hand, at }, table);
+  }
+  return pose;
+}
+interface Pose { arm: Quat; foreArm: Quat; twist: number; hand: Quat; elbow: Vec; wrist: Vec }
+
+function solve({ side, shoulder, upper, fore }: Arm, hand: Hand, table?: Table): Pose {
   const outward = ([x, y, z]: Vec): Vec => [x * side, y, z];
   const total = upper + fore;
   const wanted = add(scale(outward(hand.at), total / 0.5), shoulder, -1);
@@ -58,12 +76,12 @@ export function reach({ side, shoulder, upper, fore }: Arm, hand: Hand, table?: 
   const along = (upper ** 2 + far ** 2 - fore ** 2) / (2 * far);
   const bent = Math.sqrt(Math.max(0, upper ** 2 - along ** 2));
   const elbowAt = (angle: number) => add(scale(to, along), add(scale(hanging, Math.cos(angle)), swing, Math.sin(angle) * turn), bent);
-  let angle = 0;
+  let angle = hand.lift ?? 0;
   if (table) {
     const most = 1.1; // further out looks like she is pushing herself up
     const blocked = (a: number) => sinks(add(shoulder, elbowAt(a)), add(shoulder, wrist), table);
-    if (blocked(0) > 0) {
-      let [low, high] = [0, most];
+    if (angle < most && blocked(angle) > 0) {
+      let [low, high] = [angle, most];
       for (let i = 0; i < 12; i++) { const middle = (low + high) / 2; if (blocked(middle) > 0) low = middle; else high = middle; }
       angle = high;
     }
@@ -80,7 +98,8 @@ export function reach({ side, shoulder, upper, fore }: Arm, hand: Hand, table?: 
   // What is left after the turn is the bend of the wrist. Keep it within what a wrist can do.
   const turned = times(foreArm, about(1, twist));
   const [a, b, c] = rotate(conjugate(turned), fingers);
-  const bend = soft(Math.atan2(c, b), BEND), lean = soft(Math.atan2(a, Math.hypot(b, c)), SIDEWAYS);
+  const bend = soft(Math.atan2(c, b), BEND), sideways = Math.atan2(a, Math.hypot(b, c));
+  const lean = soft(sideways, sideways * side > 0 ? TO_LITTLE_FINGER : SIDEWAYS);
   const held = times(turned, times(about(0, bend), about(2, -lean)));
   return { arm: facing(up, square(hinge, up)), foreArm, twist, hand: held, elbow: add(shoulder, elbow), wrist: add(shoulder, wrist) };
 }
@@ -117,7 +136,7 @@ const about = (axis: number, angle: number): Quat => { const q: Quat = [0, 0, 0,
 const relaxed = (curl: number) => Math.min(1, curl / 0.2);
 
 /** Finger joints as x, y and z angles. The thumb and forefinger meet when she pinches. */
-export function fingerAngles(side: 1 | -1, { curl, pinch }: Hand): Record<string, Vec> {
+export function fingerAngles(side: 1 | -1, { curl, pinch, grip = 0 }: Hand): Record<string, Vec> {
   const out: Record<string, Vec> = {};
   const mix = (a: Vec, b: Vec): Vec => add(a, add(b, a, -1), pinch);
   const set = (name: string, [x, y, z]: Vec) => { out[name] = [x, y * side, z * side]; };
@@ -131,7 +150,28 @@ export function fingerAngles(side: 1 | -1, { curl, pinch }: Hand): Record<string
   set("Thumb1", mix([0.4 * relaxed(curl), 0, 0.4], [0.7, 0.445, 0.9]));
   set("Thumb2", mix([0, 0, -0.2 - curl * 0.4], [-0.31, -0.04, -0.94]));
   set("Thumb3", mix([0, 0, -curl * 0.4], [-0.37, 0.024, -0.39]));
+  if (grip) {
+    for (const [name, angles] of Object.entries(GRIP)) {
+      const now = out[name];
+      set(name, angles);
+      out[name] = add(now, add(out[name], now, -1), grip);
+    }
+  }
   return out;
+}
+/** Forefinger and middle finger through the handle of a cup, the others below it, the thumb on top. */
+const GRIP: Record<string, Vec> = {
+  Index1: [0.87, 0, -0.06], Index2: [1.65, 0, 0], Index3: [0.55, 0, 0],
+  Middle1: [1.02, 0, 0.02], Middle2: [1.6, 0, 0], Middle3: [0.65, 0, 0],
+  Ring1: [1.22, 0, 0.12], Ring2: [1.65, 0, 0], Ring3: [0.75, 0, 0],
+  Pinky1: [1.34, 0, 0.24], Pinky2: [1.6, 0, 0], Pinky3: [0.75, 0, 0],
+  Thumb1: [0.13, 0.2, 0.3], Thumb2: [0, 0, -0.12], Thumb3: [0, 0, -0.22], // almost straight, along the top
+};
+/** The middle of what she grips, seen from her wrist, from where her forefinger begins and the length of its first bone. */
+export function crook([x, y, z]: Vec, bone: number): Vec {
+  const [bend, next] = [GRIP.Index1[0], GRIP.Index1[0] + GRIP.Index2[0]];
+  const inwards = unit([0, Math.cos(next) - Math.cos(bend), Math.sin(next) - Math.sin(bend)]); // between the two bones
+  return add([x, y + bone * Math.cos(bend), z + bone * Math.sin(bend)], inwards, 0.0192);
 }
 export const fromAngles = ([x, y, z]: Vec): Quat => {
   return times(times(about(0, x), about(1, y)), about(2, z));

@@ -1,5 +1,6 @@
 `mpfb.glb` comes from https://github.com/met4citizen/TalkingHead (CC0, made with MPFB),
-compressed with `gltf-transform optimize --compress meshopt --texture-compress webp --texture-size 4096 --simplify false`.
+compressed with `gltf-transform optimize --compress meshopt --texture-compress webp --texture-size 4096 --simplify false`,
+and then run through `npm run avatar -- convert`, which adds the tongue shapes.
 
 To swap avatars, add a GLB here and point `avatar.json` at it. `npm run avatar -- check <file.glb>` says whether it will work,
 and [docs/AVATAR.md](../../docs/AVATAR.md) explains how to make your own.

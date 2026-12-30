@@ -111,6 +111,17 @@ describe("lips", () => {
     expect(at(1.175).viseme_PP).toBeGreaterThan(0.9);
     expect(at(1.4).viseme_U).toBeLessThan(0.05);
   });
+  it("uses her tongue for the sounds that need it", () => {
+    const lips = new Lips();
+    lips.read("thé");
+    (lips as any).current().cues = [["t", 1, 1.08], ["a", 1.08, 1.3], ["T", 1.3, 1.4], ["a", 1.4, 1.6], ["k", 1.6, 1.68]].map(([sound, start, end]) => ({ sound, start, end, strength: 1 }));
+    (lips as any).current().pieces.push({ at: 0, start: 0, length: 2 });
+    const at = (t: number) => lips.pose(t - 0.05).mouth;
+    expect(at(1.04).tongueTip).toBeGreaterThan(0.9);
+    expect(at(1.2).tongueTip).toBeLessThan(0.05);
+    expect(at(1.35).tongueTeeth).toBeGreaterThan(0.9);
+    expect(at(1.64).tongueBack).toBeGreaterThan(0.9);
+  });
   it("follows a slow replay and stops when she is cut off", () => {
     const lips = new Lips();
     speak(lips);

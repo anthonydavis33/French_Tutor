@@ -83,6 +83,15 @@ means saying it out loud.
 Progress is saved in the `data` folder on this PC. Git ignores it, so **it is not backed up**. To back it up, stop the
 server and copy the folder. To start again from zero, stop the server and rename it.
 
+## Milestone 9 test (PC)
+
+1. In a lesson, wait half a minute before you answer. She should shift, look around and sip her coffee.
+2. Answer while she is drinking. She should put the cup down before she speaks.
+3. Give a right answer, then a wrong one. Can you tell from her face, before she says anything?
+4. Watch her breathe while she waits, and before she starts a longer sentence. Does it look natural?
+5. Watch her mouth on "la", "thé" and the English "the". You should see her tongue.
+6. Do a normal ten-minute lesson. Does anything look stiff, or repeat?
+
 ## Milestone 8 test (PC)
 
 1. Open the app. Is it clear at once what to do today?
@@ -140,6 +149,7 @@ Google closes the session after 2 minutes of silence, and sessions last 15 minut
 - `src/place.ts`, `src/stage.ts`, `public/places/`: where she sits. [docs/PLACES.md](docs/PLACES.md) explains how places are made
 - `src/ambience.ts`: the background sound
 - `src/forearms.ts`: spreads the turn of her forearms, so that her wrists do not twist
+- `src/motion.ts`, `src/hands.ts`, `src/sip.ts`, `src/breath.ts`: how she moves, where her hands go, how she drinks and how she breathes
 - `src/strands.ts`: lights her hair as strands, with the model Epic published for Unreal. It needs a converted MetaHuman, because it uses a map of strand directions
 - `src/hair.ts`, `src/locks.ts`: hangs her hair on soft locks that swing. It works for any avatar whose hair part has "hair" in its name
 - `tools/places/`: the Blender scripts that build a place

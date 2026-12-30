@@ -10,6 +10,12 @@ const MOUTHS: Record<string, Pose> = {
   2: { O: 0.3, U: 0.65 }, "@": { E: 0.4, aa: 0.25 }, A: { aa: 0.5, O: 0.45 }, 5: { E: 0.6, aa: 0.4 }, 0: { O: 0.65, U: 0.35 },
   s: { SS: 0.8 }, S: { CH: 1 }, t: { DD: 0.55 }, k: { kk: 0.45 }, T: { TH: 0.9 }, r: { RR: 0.8, U: 0.2 }, j: { I: 0.7 },
 };
+/** What her tongue does behind them: its tip up behind the teeth, its tip between the teeth, or its back up. Not every avatar has these shapes. */
+const TONGUES: Record<string, Pose> = {
+  t: { Tip: 1 }, s: { Tip: 0.45 }, S: { Tip: 0.3, Back: 0.4 }, T: { Teeth: 1 }, k: { Back: 1 }, r: { Tip: 0.5, Back: 0.5 },
+  i: { Back: 0.5 }, y: { Back: 0.45 }, j: { Back: 0.6 }, e: { Back: 0.3 },
+};
+const TONGUE_LENGTH = 0.07, TONGUE_REACH = 0.05; // seconds. It is quicker than lips.
 /** Lip sounds stay clear even when short, and push the others aside. The number is how far. */
 const FIRM: Record<string, [string, number]> = { p: ["viseme_PP", 1], f: ["viseme_FF", 1], w: ["viseme_U", 0.85] };
 /** Rounded vowels. The lips push forward for them early and stay there a little, so a quick "vous" or "tu" still shows. The number is how far. */
@@ -18,8 +24,10 @@ const ROUND_LENGTH = 0.12; // seconds
 const ROUND_REACH = 0.08;
 const UNDER = 0.8; // how much of the rounding fully closed lips take away. Half-closed lips take much less.
 const VOWELS = "aeEiyuoO2@A50";
-const FREE = "tksT"; // made by the tongue, so the lips already take the shape of the next vowel
-const REACH = 0.095; // seconds. How far each sound blends into its neighbours. Animators start a mouth shape about 0.1 s early.
+const FREE = "tkT"; // made by the tongue, so the lips already take the shape of the next vowel
+const REACH = 0.075; // seconds. How far each sound blends into its neighbours. Longer looks lazy, shorter looks nervous.
+const TEETH = "sSiT"; // seen by the teeth or the corners of the mouth, so these need their full shape for a moment
+const TEETH_CLEAR = 1.45;
 const CLEAR = 1.25; // opens short vowels further, because a teacher speaks clearly
 const FIRM_REACH = 0.075;
 const FIRM_LENGTH = 0.09; // seconds. The shortest time for closed lips, so that they can arrive and leave gently.
@@ -89,14 +97,19 @@ export class Lips {
 
   private shape(reply?: Reply, t = 0): { speaking: boolean; mouth: Pose; speech?: Speech } {
     const mouth: Pose = Object.fromEntries(VISEMES.map((name) => [name, 0]));
-    if (!reply) return { speaking: false, mouth };
+    if (!reply) return { speaking: false, mouth: { ...mouth, tongueTip: 0, tongueTeeth: 0, tongueBack: 0 } };
     const { cues } = reply;
     const add = (pose: Pose, amount: number) => { for (const name in pose) mouth[`viseme_${name}`] += pose[name] * amount; };
     const [firm, round]: Pose[] = [{}, {}];
+    const tongue: Pose = { tongueTip: 0, tongueTeeth: 0, tongueBack: 0 };
     let rounded = 0;
     let speaking = false;
     for (let i = Math.max(0, cues.findIndex((cue) => cue.end > t - REACH - ROUND_LENGTH)); i < cues.length && cues[i].start < t + REACH + ROUND_LENGTH; i++) {
       const { sound, start, end, strength } = cues[i];
+      for (const name in TONGUES[sound]) {
+        const near = Math.min(1, bump(cues[i], t, TONGUE_LENGTH, TONGUE_REACH) * 1.1);
+        tongue[`tongue${name}`] = Math.max(tongue[`tongue${name}`], TONGUES[sound][name] * near);
+      }
       if (FIRM[sound]) {
         const [name, most] = FIRM[sound];
         // Next to a rounded vowel, the extra time comes from the other side, or a quick "ou" in "vous plaît" would vanish.
@@ -119,8 +132,9 @@ export class Lips {
       if (amount <= 0) continue;
       speaking = true;
       const isVowel = VOWELS.includes(sound);
+      const clear = Math.min(1, amount * (TEETH.includes(sound) ? TEETH_CLEAR : isVowel ? CLEAR : 1));
       const next = FREE.includes(sound) ? cues.slice(i + 1, i + 4).find((cue) => VOWELS.includes(cue.sound) && cue.start - end < 0.12) : undefined;
-      add(MOUTHS[sound] ?? {}, (isVowel ? Math.min(1, amount * CLEAR) * (0.6 + 0.4 * strength) : amount * (next ? 0.65 : 1)));
+      add(MOUTHS[sound] ?? {}, clear * (isVowel ? 0.6 + 0.4 * strength : next ? 0.65 : 1));
       if (next) add(MOUTHS[next.sound], amount * 0.4);
     }
     const taken = Math.min(1, Object.values(firm).reduce((sum, n) => sum + n, 0));
@@ -131,7 +145,7 @@ export class Lips {
       const volume = reply.aligner.volume(t);
       if (volume > 0.35) { speaking = true; add(MOUTHS["@"], volume * 1.3); }
     }
-    return { speaking, mouth, speech: { cues, t } };
+    return { speaking, mouth: { ...mouth, ...tongue }, speech: { cues, t } };
   }
 }
 

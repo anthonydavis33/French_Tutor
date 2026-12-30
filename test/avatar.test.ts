@@ -159,6 +159,18 @@ describe("avatar converter", () => {
     expect(tongue.shaded).toBe(true);
   });
 
+  it("gives the tongue shapes of its own, and nothing else", () => {
+    const moves = (document: Document) => {
+      convert(document, rig);
+      const mesh = document.getRoot().listNodes().find((node) => node.getName() === "Face")!.getMesh()!;
+      const names = mesh.getExtras().targetNames as string[];
+      return ["tongueTip", "tongueTeeth", "tongueBack"].map((name) => names.includes(name)
+        && [...mesh.listPrimitives()[0].listTargets()[names.indexOf(name)].getAttribute("POSITION")!.getArray()!].some((n) => Math.abs(n) > 0.001));
+    };
+    expect(moves(metahuman())).toEqual([false, false, false]);
+    expect(moves(metahuman(undefined, "FACIAL_C_Tongue1"))).toContain(true);
+  });
+
   it("drops pieces that are fully transparent", () => {
     const document = metahuman();
     primitiveOf(document, "Shoes").setMaterial(document.createMaterial("M_Hide").setAlphaMode("MASK").setBaseColorFactor([1, 1, 1, 0]));

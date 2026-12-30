@@ -17,6 +17,8 @@ export interface Place {
   around: number;
   fill: number;
   steam?: [number, number, number];
+  /** A cup she can drink from (cup.glb): the middle of its foot, and where its handle points, in radians from x towards her. */
+  cup?: { at: [number, number, number]; handle: number };
 }
 
 export async function loadPlace(name: string): Promise<Place> {

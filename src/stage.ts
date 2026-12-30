@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import type { Place } from "./place";
+import { type CupMove, HANDLE } from "./sip";
 
 /** What the live view needs from the avatar library. */
 export interface Stage { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer }
@@ -24,7 +25,7 @@ export async function lightUp({ scene, renderer }: Stage, place: Place) {
 }
 
 /** Puts the live camera and table where they were in Blender. Returns what has to run on every picture. */
-export async function furnish({ scene, camera }: Stage, place: Place, { eye, hands }: Seat): Promise<(seconds: number) => void> {
+export async function furnish({ scene, camera }: Stage, place: Place, { eye, hands }: Seat): Promise<(seconds: number, dt: number, cup?: CupMove & { hand: THREE.Object3D }) => void> {
   const front = await new GLTFLoader().loadAsync(`${place.folder}/front.glb`);
   const blender = new PlaceInApp(place, eye);
 
@@ -39,10 +40,13 @@ export async function furnish({ scene, camera }: Stage, place: Place, { eye, han
   scene.add(...shadows);
   const steam = place.steam && steamFrom(blender.point(place.steam));
   if (steam) scene.add(steam);
+  const cup = place.cup && new LiveCup((await new GLTFLoader().loadAsync(`${place.folder}/cup.glb`)).scene, blender.point(place.cup.at), place.cup.handle);
+  if (cup) scene.add(cup.model, cup.shade);
+  const rises = steam && cup && steam.position.clone().add(cup.home.clone().multiplyScalar(-1));
 
   const { distance, above, down, fov } = place.camera;
   const spot = new THREE.Vector3();
-  return (seconds) => {
+  return (seconds, dt, move) => {
     camera.position.set(eye.x, eye.y + above, eye.z + distance);
     camera.rotation.set(-down, 0, 0);
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
@@ -54,8 +58,40 @@ export async function furnish({ scene, camera }: Stage, place: Place, { eye, han
       const inside = place.tableRadius - Math.hypot(spot.x - table.x, spot.z - table.z); // no shadow in the air next to the table
       shadows[i].material.opacity = 0.62 * Math.max(0, 1 - height / 0.22) * Math.min(1, Math.max(0, inside / 0.06));
     });
+    if (cup && move) cup.follow(move, move.hand, dt);
+    if (cup && steam && rises) steam.position.copy(cup.model.position).add(rises);
     if (steam) { (steam.material as THREE.ShaderMaterial).uniforms.time.value = seconds; steam.quaternion.copy(camera.quaternion); }
   };
+}
+
+/** The cup she picks up. It hangs from her fingers by the middle of its handle, and stays as upright as the plan says. */
+class LiveCup {
+  readonly shade = shadow();
+  private grip?: THREE.Vector3; // the handle, seen from her hand
+  constructor(readonly model: THREE.Object3D, readonly home: THREE.Vector3, handle: number) {
+    model.position.copy(home);
+    model.rotation.set(0, handle, 0);
+    this.shade.scale.setScalar(0.085);
+    this.shade.position.copy(home).y += 0.001;
+  }
+  private handle() { return new THREE.Vector3(HANDLE.out, HANDLE.up, 0).applyQuaternion(this.model.quaternion); }
+
+  follow({ held, turn, grip }: CupMove, hand: THREE.Object3D, dt: number) {
+    const at = hand.getWorldPosition(new THREE.Vector3());
+    const facing = hand.getWorldQuaternion(new THREE.Quaternion());
+    if (held && !this.grip) {
+      this.grip = this.handle().add(this.model.position).add(at.clone().multiplyScalar(-1)).applyQuaternion(facing.clone().invert());
+    } else if (!held) this.grip = undefined;
+    this.model.quaternion.set(...turn);
+    const { position } = this.model;
+    if (this.grip) {
+      this.grip.lerp(new THREE.Vector3(...grip), 1 - Math.exp(-dt * 8)); // settles into her fingers
+      position.copy(this.grip).applyQuaternion(facing).add(at).add(this.handle().multiplyScalar(-1));
+      position.y = Math.max(position.y, this.home.y);
+    } else position.lerp(this.home, 1 - Math.exp(-dt * 12)); // settles into its saucer
+    const height = position.y - this.home.y;
+    this.shade.material.opacity = 0.5 * Math.max(0, 1 - height / 0.1);
+  }
 }
 
 /** Blender's z points up and the app's y does. Her eyes tie the two together, because avatars differ in height. */

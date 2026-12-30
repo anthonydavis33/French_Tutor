@@ -1,4 +1,5 @@
 import { drop, type Hand, type Vec } from "./arms.ts";
+import { FOLLOW } from "./sip.ts";
 
 const hand = (at: Vec, fingers: Vec, palm: Vec, curl = 0.2, pinch = 0): Hand => ({ at, fingers, palm, curl, pinch });
 /** Hand shapes. x is outwards, so one shape works for both sides. */
@@ -27,7 +28,18 @@ const SOFT = 8.5; // how quickly hands follow. Lower is heavier.
 const LONGEST = 3; // seconds
 const KEPT = new Set<Shape>(["open", "hold"]);
 const OVER_TABLE = 0.015; // the air under a hand that gestures
-const START_APART: Vec = [-0.01, -0.015, 0.035]; // the right hand rests a little in front of the left
+const HOP = 0.018; // how far a hand lifts when it moves to another place on the table
+const APART: Vec = [-0.01, -0.015, 0.035]; // the right hand rests a little in front of the left
+
+/** Ways to lay her hands on the table: where, and which way the fingers point. Nobody sits in one pose for a whole lesson. */
+type Lie = { at: [x: number, z: number]; fingers: Vec; curl: number };
+const lie = (x: number, z: number, fingers: Vec, curl = 0.12): Lie => ({ at: [x, z], fingers, curl });
+const LIES: { left: Lie; right: Lie }[] = [
+  { left: lie(0.125, 0.27, [-0.62, 0.09, 0.78]), right: lie(0.115, 0.305, [-0.62, 0.09, 0.78]) },
+  { left: lie(0.165, 0.28, [-0.38, 0.09, 0.92], 0.2), right: lie(0.16, 0.265, [-0.42, 0.09, 0.9], 0.16) },
+  { left: lie(0.14, 0.235, [-0.82, 0.09, 0.56], 0.18), right: lie(0.125, 0.325, [-0.4, 0.09, 0.9], 0.1) },
+  { left: lie(0.13, 0.32, [-0.45, 0.09, 0.88], 0.1), right: lie(0.145, 0.24, [-0.82, 0.09, 0.56], 0.2) },
+];
 
 /** Moves her hands between shapes with some weight, and adds small strokes on the words she stresses. */
 export class Hands {
@@ -37,6 +49,12 @@ export class Hands {
   private strokes: { at: number; force: number }[] = [];
   private current: Record<"left" | "right", Shape> = { left: "rest", right: "rest" };
   private springs = { left: spring(rested("left")), right: spring(rested("right")) };
+  private lying = LIES[0];
+  private shifted = -Infinity;
+  private taken?: { side: "left" | "right"; hand: Hand }; // a hand that is busy with the cup
+  private hold?: Vec; // where the cup lies in that hand
+  /** The side with a cup beside it, which gestures have to stay clear of. */
+  cupSide?: "left" | "right";
   /** When she lowers her hands, unless more speech comes. */
   private until = 0;
   private since = 0; // when the current shape began
@@ -62,7 +80,15 @@ export class Hands {
   rest() { this.plans = []; this.strokes = []; this.until = 0; }
   get up() { return this.current.left !== "rest" || this.current.right !== "rest" || this.plans.length > 0; }
   /** The hand she uses for gestures with one hand. */
-  get main() { return this.lead; }
+  get main() { return this.taken ? (this.taken.side === "left" ? "right" : "left") : this.lead; }
+  /** Leads one hand by itself, whatever the other one does. */
+  take(side: "left" | "right", hand?: Hand) { this.taken = hand && { side, hand }; }
+  /** Lays her hands down in another way. `random` is from 0 to 1. */
+  shift(random: number) {
+    const others = LIES.filter((lie) => lie !== this.lying);
+    this.lying = others[Math.min(others.length - 1, Math.floor(random * others.length))];
+    if (!this.up) this.shifted = this.clock;
+  }
   swap() { this.lead = this.lead === "left" ? "right" : "left"; }
 
   update(dt: number): { left: Hand; right: Hand } {
@@ -82,8 +108,13 @@ export class Hands {
   }
 
   private follow(side: "left" | "right", beat: number, dt: number): Hand {
+    const cup = this.taken?.side === side ? this.taken.hand : undefined;
     const shape = this.current[side];
-    const target = flat(shape === "rest" ? rested(side, this.table) : SHAPES[shape]);
+    const target = flat(cup ?? (shape === "rest" ? rested(side, this.table, this.lying) : SHAPES[shape]));
+    if (cup) {
+      this.hold = cup.hold;
+      return this.ease(side, target, () => FOLLOW, dt);
+    }
     const lively = shape === "rest" ? 0.12 : side === this.lead ? 1 : 0.75; // hands do not copy each other exactly
     target[1] += beat * 0.085 * lively;
     target[2] -= beat * 0.04 * lively;
@@ -97,13 +128,20 @@ export class Hands {
     }
     if (this.table !== undefined) {
       const floor = this.table + drop(round(target));
-      target[1] = lying ? floor + Math.max(0, beat) * 0.01 : Math.max(target[1], floor + OVER_TABLE);
+      const hop = Math.sin(Math.PI * Math.min(1, Math.max(0, (this.clock - this.shifted) / 0.55))) * HOP;
+      target[1] = lying ? floor + Math.max(0, beat) * 0.01 + hop : Math.max(target[1], floor + OVER_TABLE);
+      if (side === this.cupSide && shape !== "wave") target[0] = Math.min(target[0], 0.165);
     }
+    // Strokes and waves are quicker.
+    return this.ease(side, target, (i) => (shape === "rest" ? SOFT * 0.65 : i === 1 || i === 3 || i === 4 ? SOFT * 1.7 : SOFT), dt);
+  }
+
+  private ease(side: "left" | "right", target: number[], rateOf: (part: number) => number, dt: number): Hand {
     const { value, speed } = this.springs[side];
     for (let left = Math.min(dt, 0.1); left > 1e-6; left -= 0.01) {
       const step = Math.min(left, 0.01);
       target.forEach((goal, i) => {
-        const rate = shape === "rest" ? SOFT * 0.65 : i === 1 || i === 3 || i === 4 ? SOFT * 1.7 : SOFT; // strokes and waves are quicker
+        const rate = rateOf(i);
         speed[i] += (rate * rate * (goal - value[i]) - 2 * rate * speed[i]) * step;
         value[i] += speed[i] * step;
       });
@@ -111,17 +149,18 @@ export class Hands {
     // Hands swing a little past where they are going, but not through a table.
     const lowest = this.table === undefined ? -Infinity : this.table + drop(round(value));
     if (value[1] < lowest) { value[1] = lowest; speed[1] = Math.max(0, speed[1]); }
-    return round(value);
+    return { ...round(value), ...(side === this.cupSide && this.hold && { hold: this.hold }) };
   }
 }
 
-const rested = (side: "left" | "right", table?: number): Hand => {
-  const shape = table === undefined ? SHAPES.rest : SHAPES.table;
-  const [x, y, z] = side === "left" ? shape.at : shape.at.map((n, i) => n + START_APART[i]);
-  return { ...shape, at: [x, table === undefined ? y : table + drop(shape), z] };
+const rested = (side: "left" | "right", table?: number, lying = LIES[0]): Hand => {
+  if (table === undefined) return { ...SHAPES.rest, at: side === "left" ? SHAPES.rest.at : SHAPES.rest.at.map((n, i) => n + APART[i]) as Vec };
+  const { at: [x, z], fingers, curl } = lying[side];
+  const shape = { ...SHAPES.table, fingers, curl };
+  return { ...shape, at: [x, table + drop(shape), z] };
 };
-const flat = ({ at, fingers, palm, curl, pinch }: Hand) => [...at, ...fingers, ...palm, curl, pinch];
-const round = (n: number[]): Hand => ({ at: [n[0], n[1], n[2]], fingers: [n[3], n[4], n[5]], palm: [n[6], n[7], n[8]], curl: n[9], pinch: n[10] });
+const flat = ({ at, fingers, palm, curl, pinch, grip = 0, lift = 0, steady = 0 }: Hand) => [...at, ...fingers, ...palm, curl, pinch, grip, lift, steady];
+const round = (n: number[]): Hand => ({ at: [n[0], n[1], n[2]], fingers: [n[3], n[4], n[5]], palm: [n[6], n[7], n[8]], curl: n[9], pinch: n[10], grip: n[11], lift: n[12], steady: Math.min(1, Math.max(0, n[13])) });
 const spring = (hand: Hand) => ({ value: flat(hand), speed: flat(hand).map(() => 0) });
 /** Up before the word, down on it, then back. */
 function strokeAt(t: number): number {

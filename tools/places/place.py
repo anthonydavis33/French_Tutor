@@ -8,7 +8,7 @@ from mathutils import Matrix, Vector
 
 EYE = 1.21
 TABLE = 0.66  # as high as her elbows, so that her arms can hang
-CAMERA = {"distance": 1.62, "above": 0.12, "down": 0.272, "fov": 34}  # metres, metres above her eyes, radians, degrees top to bottom
+CAMERA = {"distance": 2.6, "above": 0.1, "down": 0.17, "fov": 22.6}  # metres, metres above her eyes, radians, degrees top to bottom
 ASPECT = 2.4  # wider than any normal window, because the app cuts off the sides
 RANDOM = random.Random(7)
 
@@ -180,8 +180,17 @@ def _render(path, width, height, samples, file_format, **settings):
     bpy.ops.render.render(write_still=True)
 
 
-def export(folder, front, height=1440, samples=200, extras=None):
-    """Writes room.webp (the picture), light.hdr (the light around her head) and front.glb (what stands in front of her)."""
+def _export_glb(path, things, looks):
+    bpy.ops.object.select_all(action="DESELECT")
+    for thing in things:
+        thing.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_apply=True, export_materials="EXPORT" if looks else "NONE",
+                              export_normals=looks, export_texcoords=False, export_yup=True)
+
+
+def export(folder, front, height=1440, samples=200, extras=None, cup=None):
+    """Writes room.webp (the picture), light.hdr (the light around her head), front.glb (what stands in front of her) and
+    cup.glb (built by `cup` at the origin, because she picks it up and it is not in the picture)."""
     os.makedirs(folder, exist_ok=True)
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
@@ -217,7 +226,7 @@ def export(folder, front, height=1440, samples=200, extras=None):
     camera.location = (0, -CAMERA["distance"], EYE + CAMERA["above"])
     camera.rotation_euler = (math.pi / 2 - CAMERA["down"], 0, 0)
     lens.sensor_fit, lens.angle_y = "VERTICAL", math.radians(CAMERA["fov"])
-    lens.dof.use_dof, lens.dof.focus_distance, lens.dof.aperture_fstop = True, CAMERA["distance"] - 0.1, 1.4
+    lens.dof.use_dof, lens.dof.focus_distance, lens.dof.aperture_fstop = True, CAMERA["distance"] - 0.1, 2.4
     _render(os.path.join(folder, "room.webp"), round(height * ASPECT / 2) * 2, height, samples, "WEBP", quality=88, color_mode="RGB")
 
     if "--picture-only" not in sys.argv:
@@ -233,11 +242,9 @@ def export(folder, front, height=1440, samples=200, extras=None):
         scene.camera = ball_camera
         _render(os.path.join(folder, "light.hdr"), 512, 256, 256, "HDR")
 
-        bpy.ops.object.select_all(action="DESELECT")
-        for thing in front:
-            thing.select_set(True)
-        bpy.ops.export_scene.gltf(filepath=os.path.join(folder, "front.glb"), use_selection=True, export_apply=True,
-                                  export_materials="NONE", export_normals=False, export_texcoords=False, export_yup=True)
+        _export_glb(os.path.join(folder, "front.glb"), front, False)
+        if cup:
+            _export_glb(os.path.join(folder, "cup.glb"), cup(), True)
         with open(os.path.join(folder, "place.json"), "w") as f:
             json.dump({"camera": CAMERA, "aspect": ASPECT, "eye": EYE, "table": TABLE, **(extras or {})}, f, indent=2)
             f.write("\n")

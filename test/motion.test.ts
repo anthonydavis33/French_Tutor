@@ -10,8 +10,8 @@ const seeded = (seed = 7) => () => (seed = (seed * 16807) % 2147483647) / 214748
 /** Runs her for some seconds. `cues` are spoken from the start. */
 function run(motion: Motion, seconds: number, mood: Mood, cues?: Cue[]): Frame[] {
   return Array.from({ length: Math.round(seconds * FPS) }, (_, i) => {
-    const { face, gaze, hands } = motion.update(1 / FPS, mood, cues && { cues, t: i / FPS });
-    return { face, gaze: { ...gaze }, hands };
+    const { face, gaze, hands, breath } = motion.update(1 / FPS, mood, cues && { cues, t: i / FPS });
+    return { face, gaze: { ...gaze }, hands, breath };
   });
 }
 /** Even syllables, with one that stands out. */
