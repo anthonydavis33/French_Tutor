@@ -34,6 +34,13 @@ const TABLES = [
     written INTEGER NOT NULL, lesson TEXT)`,
   "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
 ];
+/** What a backup holds. The columns after the bar contain JSON. */
+const COLUMNS: Record<string, [plain: string[], json: string[]]> = {
+  phrases: [["id", "french", "english", "due", "recall_days", "last_recall"], ["card"]],
+  lessons: [["id", "day", "kind", "started", "reserved", "cost", "minutes", "answers", "finished"], ["plan", "turns", "cards", "result"]],
+  stories: [["id", "kind", "cost", "written", "lesson"], ["story"]],
+  settings: [["key"], ["value"]],
+};
 interface PhraseRow { id: string; french: string; english: string; due: string; card: string; recall_days: number; last_recall: string }
 interface LessonRow {
   id: string; day: string; kind: Kind; plan: string; reserved: number; cost: number; minutes: number;
@@ -225,6 +232,33 @@ export class Store {
   async finishLeftovers() {
     const { results } = await this.db.prepare("SELECT id FROM lessons WHERE finished = 0").all<{ id: string }>();
     for (const { id } of results) await this.finish(id);
+  }
+
+  /** All progress, to keep somewhere safe or to move to another computer. It holds no key. */
+  async backup() {
+    const tables: Record<string, unknown[]> = {};
+    for (const table of Object.keys(COLUMNS)) tables[table] = (await this.db.prepare(`SELECT * FROM ${table}`).all()).results;
+    return { app: "french-tutor", version: 1, tables };
+  }
+  /** Replaces all progress. Returns false, and changes nothing, if the file is not a good backup. */
+  async restore(file: Record<string, unknown>): Promise<boolean> {
+    if (file.app !== "french-tutor" || file.version !== 1) return false;
+    try {
+      const statements: Statement[] = [];
+      for (const [table, [plain, inJson]] of Object.entries(COLUMNS)) {
+        const names = [...plain, ...inJson];
+        statements.push(this.db.prepare(`DELETE FROM ${table}`));
+        for (const row of (file.tables as Record<string, Record<string, unknown>[]>)[table]) {
+          for (const name of inJson) JSON.parse((row[name] ?? "null") as string); // throws if damaged
+          statements.push(this.db.prepare(`INSERT INTO ${table} (${names}) VALUES (${names.map(() => "?")})`).bind(...names.map((name) => row[name] ?? null)));
+        }
+      }
+      await this.db.batch(statements);
+      return true;
+    } catch (error) {
+      console.error(error);
+      return false;
+    }
   }
 
   /** Everything the home screen shows. */

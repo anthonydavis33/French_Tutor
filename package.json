@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "avatar": "node tools/avatar/cli.ts",
+    "package": "tsc --noEmit && vitest run && node tools/package/build.ts",
     "deploy": "npm test && npm run build && wrangler deploy --secrets-file .dev.vars"
   },
   "dependencies": {

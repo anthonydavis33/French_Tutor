@@ -20,6 +20,26 @@
         </form>
       </section>
 
+      <section id="welcome" class="middle" hidden>
+        <form id="welcome-form" class="paper">
+          <h1>Give Camille a voice</h1>
+          <p>Camille speaks through Google's Gemini, with your own Google account. The app itself is free. You pay Google for the time you talk:
+            about 4 cents a minute, or 50 cents for a daily lesson. You must be 18 or older.</p>
+          <ol>
+            <li><p><strong>Get a key.</strong> Open <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noreferrer">Google AI Studio</a>,
+              sign in and accept the terms. A key is usually waiting for you. If not, press "Create API key".</p></li>
+            <li><p><strong>Add a payment method.</strong> Press "Set up billing" next to the key. The first payment is usually $5 of credit. Leave auto-reload off.</p>
+              <p class="label">Do not skip this. Without billing, Google may use your voice to improve its products, and people may listen to it.</p></li>
+            <li><p><strong>Set a limit.</strong> On the <a href="https://aistudio.google.com/spend" target="_blank" rel="noreferrer">Spend page</a>, set a monthly spend cap you are happy with.</p></li>
+            <li><label for="key"><strong>Copy the key and paste it here.</strong></label>
+              <input id="key" type="password" autocomplete="off" spellcheck="false" required />
+              <p class="label">It stays on this computer and is sent only to Google. Never share it: anyone who has it can spend your credit.</p></li>
+          </ol>
+          <p id="welcome-error" class="error" role="alert"></p>
+          <div class="ends"><button type="submit" class="primary">Check and save</button><button id="welcome-back" type="button" hidden>Back</button></div>
+        </form>
+      </section>
+
       <section id="ready" hidden>
         <header>
           <p class="name">French tutor</p>
@@ -89,6 +109,20 @@
           <h2>What Camille remembers about you</h2>
           <p id="memory"></p>
           <button id="forget">Forget this</button>
+        </div>
+        <div>
+          <h2>Your progress</h2>
+          <p class="label">A backup holds your progress, transcripts and what Camille remembers, but not your key.</p>
+          <div class="ends">
+            <a class="button" href="/api/backup" download="french-tutor-backup.json">Save a backup</a>
+            <button id="restore" type="button">Restore a backup</button>
+            <input id="restore-file" type="file" accept=".json,application/json" hidden />
+          </div>
+        </div>
+        <div id="key-box" hidden>
+          <h2>Your Gemini key</h2>
+          <div class="ends"><button id="change-key" type="button">Use another key</button>
+            <a class="button" href="https://aistudio.google.com/spend" target="_blank" rel="noreferrer">What Google charged</a></div>
         </div>
         <details>
           <summary>Details of the last lesson</summary>

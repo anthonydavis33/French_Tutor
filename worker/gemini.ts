@@ -7,6 +7,33 @@ export const ACCENTS = ["fr-FR", "auto"] as const;
 export type Voice = (typeof VOICES)[number];
 export type Accent = (typeof ACCENTS)[number];
 
+/** Google said no. */
+export class GoogleError extends Error {
+  constructor(what: string, readonly status: number, detail: string) { super(`${what} failed (${status}): ${detail.slice(0, 500)}`); }
+}
+/** What the student can do about it, if there is anything. */
+export function advice(error: unknown): string | null {
+  const status = error instanceof GoogleError ? error.status : 0;
+  if (status === 401 || status === 403 || (status === 400 && /api.?key/i.test((error as Error).message))) {
+    return "Google does not accept your Gemini key. If it is new, wait a minute and try again.";
+  }
+  if (status === 402) return "Your Gemini credit is used up. Buy more on the Billing page of Google AI Studio.";
+  if (status === 429) return "Google's limit for your key is reached. Wait a minute, or check the spend cap in Google AI Studio.";
+  return null;
+}
+/** Asks about the voice model, which is free. Returns what is wrong with the key, or null. */
+export async function checkKey(apiKey: string, fetcher: typeof fetch = fetch): Promise<string | null> {
+  try {
+    const response = await fetcher(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}`, { headers: { "x-goog-api-key": apiKey } });
+    if (response.ok) return null;
+    const error = new GoogleError("Key check", response.status, await response.text());
+    console.error(error.message);
+    return advice(error) ?? `Google could not check the key (error ${response.status}). Try again in a minute.`;
+  } catch {
+    return "Google cannot be reached. Check your internet connection.";
+  }
+}
+
 const field = (description: string) => ({ type: "STRING", description });
 const SHOW_CORRECTION = {
   name: "show_correction",
@@ -60,7 +87,7 @@ export async function mintToken(
     }),
   });
   if (!response.ok) {
-    throw new Error(`Gemini token request failed (${response.status}): ${(await response.text()).slice(0, 500)}`);
+    throw new GoogleError("Gemini token request", response.status, await response.text());
   }
   const { name } = (await response.json()) as { name?: string };
   if (!name) throw new Error("Gemini token response had no name");
@@ -110,7 +137,7 @@ async function askTextModel(apiKey: string, system: string, contents: object[], 
       generationConfig: { maxOutputTokens: 1000, ...config },
     }),
   });
-  if (!response.ok) throw new Error(`Gemini text request failed (${response.status}): ${(await response.text()).slice(0, 500)}`);
+  if (!response.ok) throw new GoogleError("Gemini text request", response.status, await response.text());
   const data = (await response.json()) as {
     candidates?: { content?: { parts?: { text?: string }[] } }[];
     usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };

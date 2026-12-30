@@ -164,9 +164,20 @@ button gives a longer one, about four minutes. `gemini-3.6-flash` writes each st
 second pass corrects the French. That takes 3 to 7 seconds while Camille loads, and costs about $0.01. She reads it word for word, and afterwards
 the text can be read on the start page.
 
-**To settle before milestone 12**
-- **Camille's license.** Epic allows MetaHumans in other engines, but its pages do not say whether a converted GLB may be
-  handed out inside an app. Read the current EULA or ask Epic. The fallback is an avatar with a free license, such as `mpfb.glb`.
-- **Everything else that ships** (3D models, textures, sounds, fonts) must allow redistribution. Keep a list from milestone 7 on.
-- **Each person's key stays on their own computer**, on the server side of the app, and never goes into the shared files.
-  Google is also changing its key types, so check its current rules for keys, age and country then.
+**Milestone 12, as agreed on 2026-12-29:** a ZIP for Windows that is given away free to people the owner knows. Each person sets up and pays for
+their own Gemini account, and the app shows them how.
+
+**Milestone 12 is built.** `npm run package` makes the ZIP. It holds the page, Camille, Node.js and one server file, so nothing has to be installed.
+The server is the same code as on Cloudflare, with SQLite on the person's own disk, and only that computer can reach it. The start file signs the
+browser in, so there is no passphrase. The key and the progress stay in `%LOCALAPPDATA%\FrenchTutor`, outside the app's folder, so a new version
+can replace the old one. Settings can save and restore a backup.
+
+What was settled, checked on 2026-12-29:
+- **Camille may be handed out inside the app.** Epic's [MetaHuman page](https://www.metahuman.com/license) allows these characters in other engines and
+  interactive apps, without royalties. The [Unreal license](https://www.unrealengine.com/eula/unreal) names character models as something that may be
+  passed on. She may not be used to train AI. The older "Unreal only" rule in the
+  [content license](https://www.unrealengine.com/eula/content) is about characters downloaded from MetaHuman Creator, and Camille was made inside
+  Unreal 5.8. This is a reading of the texts, not legal advice.
+- **Google's rules** ([terms](https://aistudio.google.com/docs/terms)): 18 or older, in a supported country, and with billing in the EEA, Switzerland
+  and the UK. The terms also say the API is "not for consumer use". Settle that before offering the app to the public.
+- **Not signed:** Windows may warn about an unknown publisher. A signing certificate costs money.

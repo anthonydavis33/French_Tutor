@@ -552,11 +552,50 @@ window.addEventListener("keyup", (event) => {
 window.addEventListener("blur", release);
 window.addEventListener("pagehide", () => stop());
 
+$("restore").addEventListener("click", () => $("restore-file").click());
+$("restore-file").addEventListener("change", async () => {
+  const input = $<HTMLInputElement>("restore-file"), file = input.files?.[0];
+  input.value = "";
+  if (!file || !confirm("Replace all progress in this app with the backup? This cannot be undone.")) return;
+  try {
+    await post("/api/restore", await file.text().then(JSON.parse).catch(() => ({})));
+    await refreshHome();
+    settingsStatus("Restored");
+  } catch (error) {
+    settingsStatus((error as Error).message);
+  }
+});
+
+// On a computer of its own, the app asks for the key here, and the start file signs in.
+$("change-key").addEventListener("click", () => { $("welcome-back").hidden = false; show("welcome"); });
+$("welcome-back").addEventListener("click", () => show("ready"));
+$("welcome-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = $<HTMLButtonElement>("welcome-form").querySelector<HTMLButtonElement>(".primary")!;
+  $("welcome-error").textContent = "";
+  button.disabled = true;
+  try {
+    await post("/api/key", { key: $<HTMLInputElement>("key").value });
+    $<HTMLInputElement>("key").value = "";
+    show("ready");
+    await refreshHome().catch(showHomeError);
+  } catch (error) {
+    $("welcome-error").textContent = (error as Error).message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
 if (mocked) { show("ready"); void refreshHome(); }
 else fetch("/api/session").then((r) => r.json()).then(
   (data) => {
-    show(data.signedIn ? "ready" : "login");
-    if (data.signedIn) refreshHome().catch(showHomeError);
+    if (data.desktop) {
+      $("key-box").hidden = false;
+      $("login-form").replaceChildren(make("h1", "French tutor"), make("p", 'Close this tab and open the app with "Start French Tutor".'), $("login-error"));
+    }
+    const ready = data.signedIn && data.hasKey !== false;
+    show(ready ? "ready" : data.signedIn ? "welcome" : "login");
+    if (ready) refreshHome().catch(showHomeError);
     else void showBackdrop();
     $("login-error").textContent = data.error ?? "";
   },

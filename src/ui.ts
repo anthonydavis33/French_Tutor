@@ -18,7 +18,7 @@ export async function post(path: string, body: unknown) {
   return data;
 }
 
-const VIEWS = ["login", "ready", "session", "typing", "chat"] as const;
+const VIEWS = ["login", "welcome", "ready", "session", "typing", "chat"] as const;
 export function show(view: (typeof VIEWS)[number]) {
   $<HTMLDialogElement>("settings-box").close();
   for (const id of VIEWS) $(id).hidden = id !== view;

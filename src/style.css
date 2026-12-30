@@ -121,6 +121,14 @@ div.tile select { flex: 1; min-width: 0; min-height: 38px; padding: 0.3rem 0.25r
 /* Sign in, typing and chat: one sheet of paper in the middle. */
 .middle { position: relative; display: grid; place-items: center; min-height: 100dvh; padding: 1rem; }
 .middle > .paper { width: min(36rem, 100%); padding: 1.6rem 1.8rem 1.8rem; display: grid; gap: 0.9rem; }
+#welcome .paper { width: min(44rem, 100%); }
+#welcome ol { margin: 0; padding-left: 1.3rem; display: grid; gap: 0.8rem; }
+#welcome li::marker { font-weight: 650; }
+#welcome input { width: 100%; margin: 0.4rem 0; }
+.paper a:not(.button) { color: #8f4f00; }
+.ends { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.button { display: inline-flex; align-items: center; min-height: 44px; padding: 0.55rem 1.1rem; border: 1px solid #b59b80; border-radius: 999px; color: inherit; text-decoration: none; }
+.button:hover { background: #f3e6d4; }
 #login .paper { width: min(24rem, 100%); }
 .middle header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .middle .primary { min-height: 54px; }

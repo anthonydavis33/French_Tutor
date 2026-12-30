@@ -1,0 +1,17 @@
+FRENCH TUTOR: LICENSES
+
+This app is given away free, as it is, without any warranty. Whoever made or shared it is not liable for anything that comes of using it.
+
+CAMILLE
+Camille was made with MetaHuman in Unreal Engine. She may only be used as part of this app. Do not take her files out for other projects, and do
+not use her or pictures of her to train or test artificial intelligence. The makers of Unreal Engine give no warranty and accept no liability for
+this app, and have nothing to do with it.
+
+SOUNDS
+The background sounds are recordings by Joseph Sardin, BigSoundBank.com, licensed CC0.
+
+GEMINI
+Google provides the voice under its own terms, which you accept with your own Google account: https://ai.google.dev/gemini-api/terms
+
+SOFTWARE
+The app contains the software below. Here are its licenses.

@@ -7,3 +7,4 @@ dist/
 public/avatars/*.local.*
 /data/
 __pycache__/
+release/

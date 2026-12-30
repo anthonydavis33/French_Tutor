@@ -4,7 +4,7 @@ import { PATH } from "./path";
 import { chatPrompt, instructorPrompt, storytellerPrompt, talkPrompt } from "./prompt";
 import { RESERVE, Store, type Database } from "./store";
 import { writeStory, type StoryPlan } from "./story";
-import { ACCENTS, MODEL, VOICES, chat, checkSpeech, isTextTask, mintToken, runTextTask, tell, type Accent, type ChatMessage, type Voice } from "./gemini";
+import { ACCENTS, MODEL, advice, VOICES, chat, checkSpeech, isTextTask, mintToken, runTextTask, tell, type Accent, type ChatMessage, type Voice } from "./gemini";
 
 interface Limiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
@@ -22,6 +22,7 @@ export interface Env {
 
 const MAX_TEXT = 8000;
 const MAX_AUDIO = 1_000_000; // base64 characters, about 23 seconds
+const MAX_BACKUP = 25_000_000;
 const MAX_LESSON = 200_000; // characters of saved transcript
 /** gemini-3.5-flash-lite, USD per token */
 const textCost = (use: { inputTokens: number; outputTokens: number }) => use.inputTokens * 0.3e-6 + use.outputTokens * 2.5e-6;
@@ -91,6 +92,10 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
     if (!validDay(day)) return json({ error: "Check your device's date." }, 400);
     return json(await (await Store.open(env.DB)).home(day));
   }
+  if (url.pathname === "/api/backup" && request.method === "GET") {
+    if (!(await hasSession(request, env.APP_PASSPHRASE))) return json({ error: "Sign in first." }, 401);
+    return json(await (await Store.open(env.DB)).backup(), 200, { "Content-Disposition": 'attachment; filename="french-tutor-backup.json"' });
+  }
   // Some avatars may not be redistributed, so only the owner can download them.
   if (url.pathname.startsWith("/avatars/")) {
     return (await hasSession(request, env.APP_PASSPHRASE)) ? env.ASSETS.fetch(request) : json({ error: "Sign in first." }, 401);
@@ -148,7 +153,7 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
     } catch (error) {
       await store.discard(lesson);
       console.error(error);
-      return json({ error: "Google refused to start a session. Check the server log." }, 502);
+      return json({ error: advice(error) ?? "Google refused to start a session. Try again in a minute." }, 502);
     }
   }
 
@@ -176,7 +181,7 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
       return json({ ready: true });
     } catch (error) {
       console.error(error);
-      return json({ error: "Camille could not think of a story. Try again." }, 502);
+      return json({ error: advice(error) ?? "Camille could not think of a story. Try again." }, 502);
     }
   }
 
@@ -196,6 +201,13 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
     const { turns, ...recap } = result;
     if (recap.counted) await remember(store, lesson.id, turns, env, fetcher);
     return json(recap);
+  }
+
+  if (url.pathname === "/api/restore") {
+    if (!(await hasSession(request, env.APP_PASSPHRASE))) return json({ error: "Sign in first." }, 401);
+    if (Number(request.headers.get("Content-Length")) > MAX_BACKUP) return json({ error: "That file is too large." }, 413);
+    const restored = await (await Store.open(env.DB)).restore(await readBody(request));
+    return restored ? json({}) : json({ error: "That is not a backup of this app. Nothing was changed." }, 400);
   }
 
   if (url.pathname === "/api/typing") {
@@ -233,7 +245,7 @@ export async function handle(request: Request, env: Env, fetcher: typeof fetch =
       return json({ id: lesson, reply: answer.reply, english: answer.english, corrections });
     } catch (error) {
       console.error(error);
-      return json({ error: "Camille could not answer. Try again." }, 502);
+      return json({ error: advice(error) ?? "Camille could not answer. Try again." }, 502);
     }
   }
 

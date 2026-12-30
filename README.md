@@ -2,7 +2,7 @@
 
 A personal app for practising spoken French with an AI teacher. The plan is in [docs/PLAN.md](docs/PLAN.md).
 
-**Status: milestone 7.** Camille sits across from you in a café. She coaches you along a path of 20 short units, starting with "Bonjour". She remembers
+**Status: milestone 12.** Camille sits across from you in a café. She coaches you along a path of 20 short units, starting with "Bonjour". She remembers
 what you know, brings phrases back just before you would forget them, and sets the pace from how you are doing. You can also talk freely with her, chat by text and do typing exercises.
 
 ## Set up (Windows)
@@ -34,6 +34,18 @@ In a lesson, that button shows whose turn it is: yellow is yours, red means she 
 last words again, **S** plays them slower, **W** shows the words, and **E** shows the English. The slider sets the café sound.
 
 To try the page without a key or any cost, open http://localhost:5173/?mock. She answers with a buzz.
+
+## Give it to someone else
+
+This makes a ZIP for Windows with everything in it, in the `release` folder:
+
+```powershell
+npm run package
+```
+
+They unzip it and double-click **Start French Tutor**. The app shows them how to get their own Gemini key, and they pay Google themselves.
+Your key, passphrase and progress are not in the ZIP, and the tool checks that. Your Camille is in it, so send it to people yourself and do not
+add it to the public repository. To move your own progress to the ZIP version, use **Settings > Save a backup**, then **Restore a backup** there.
 
 ## Run on the phone
 
@@ -82,6 +94,14 @@ means saying it out loud.
 
 Progress is saved in the `data` folder on this PC. Git ignores it, so **it is not backed up**. To back it up, stop the
 server and copy the folder. To start again from zero, stop the server and rename it.
+
+## Milestone 12 test (PC)
+
+1. Unzip the file from the `release` folder somewhere else, such as your desktop, and double-click **Start French Tutor**.
+2. Follow the steps on the page as if you had never seen it. Is anything unclear? You can paste your existing key.
+3. Do a 2-minute lesson.
+4. Close the black window, start the app again, and check that your progress is still there.
+5. Best test: give it to one person who is not technical, and watch where they get stuck.
 
 ## Milestone 11 test (PC)
 
@@ -158,6 +178,7 @@ Google closes the session after 2 minutes of silence, and sessions last 15 minut
 - `worker/`: login, tokens, the listening check, translations, and the teacher's instructions (`prompt.ts`)
 - `worker/path.ts`, `worker/coach.ts`: the units, and how lessons are planned and graded
 - `worker/story.ts`: asks for a story and checks that a beginner can follow it
+- `desktop/`, `tools/package/`: the version for other people, and the tool that builds its ZIP
 - `worker/store.ts`: saved progress and spending
 - `src/home.ts`, `src/pace.ts`: the home screen, and lesson timing
 - `src/typing.ts`, `src/practice.ts`: typing exercises, and the typing and chat screens

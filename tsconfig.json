@@ -12,5 +12,5 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "worker", "test", "tools"]
+  "include": ["src", "worker", "test", "tools", "desktop"]
 }
