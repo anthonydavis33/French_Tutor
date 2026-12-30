@@ -3,14 +3,18 @@ import os, sys
 import aud
 import numpy as np
 
-SECONDS, FADE, LOUD = 80, 4, 0.1
-source, target = (os.path.abspath(p) for p in sys.argv[sys.argv.index("--") + 1:][:2])
+LONGEST, FADE = 80, 4
+given = sys.argv[sys.argv.index("--") + 1:]
+source, target = (os.path.abspath(p) for p in given[:2])
+LOUD = float(given[2]) if len(given) > 2 else 0.1  # birds sound louder than they measure, and an empty room should be barely there
 sound = aud.Sound.file(source)
 rate, _ = sound.specs
 rate = int(rate)
 samples = sound.data()
 if samples.shape[1] == 1:
     samples = np.repeat(samples, 2, 1)
+
+SECONDS = min(LONGEST, int(len(samples) / rate) - FADE - 6)  # short recordings make a shorter loop
 
 # Loudness of every tenth of a second. The best stretch has no sudden bangs or voices close by.
 hop = rate // 10

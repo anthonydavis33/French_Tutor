@@ -157,10 +157,11 @@ const rested = (side: "left" | "right", table?: number, lying = LIES[0]): Hand =
   if (table === undefined) return { ...SHAPES.rest, at: side === "left" ? SHAPES.rest.at : SHAPES.rest.at.map((n, i) => n + APART[i]) as Vec };
   const { at: [x, z], fingers, curl } = lying[side];
   const shape = { ...SHAPES.table, fingers, curl };
-  return { ...shape, at: [x, table + drop(shape), z] };
+  return { ...shape, at: [x, table + drop(shape), z], lay: 1 };
 };
-const flat = ({ at, fingers, palm, curl, pinch, grip = 0, lift = 0, steady = 0 }: Hand) => [...at, ...fingers, ...palm, curl, pinch, grip, lift, steady];
-const round = (n: number[]): Hand => ({ at: [n[0], n[1], n[2]], fingers: [n[3], n[4], n[5]], palm: [n[6], n[7], n[8]], curl: n[9], pinch: n[10], grip: n[11], lift: n[12], steady: Math.min(1, Math.max(0, n[13])) });
+const flat = ({ at, fingers, palm, curl, pinch, grip = 0, lift = 0, steady = 0, lay = 0 }: Hand) => [...at, ...fingers, ...palm, curl, pinch, grip, lift, steady, lay];
+const round = (n: number[]): Hand => ({ at: [n[0], n[1], n[2]], fingers: [n[3], n[4], n[5]], palm: [n[6], n[7], n[8]], curl: n[9], pinch: n[10], grip: n[11], lift: n[12], steady: share(n[13]), lay: share(n[14]) });
+const share = (n: number) => Math.min(1, Math.max(0, n));
 const spring = (hand: Hand) => ({ value: flat(hand), speed: flat(hand).map(() => 0) });
 /** Up before the word, down on it, then back. */
 function strokeAt(t: number): number {

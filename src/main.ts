@@ -10,6 +10,7 @@ import type { Home } from "../worker/store";
 import { showHome, showRecap, type Recap } from "./home";
 import { setUpPractice } from "./practice";
 import { $, correctionCard, make, mocked, post, show, today } from "./ui";
+import { choosePlace, listPlaces, type PlaceName } from "./place";
 import { Pace, type Kind } from "./pace";
 import { cardFor, noteFor, type Heard } from "./listen";
 import { GeminiVoice, toBase64 } from "./voice/gemini";
@@ -62,12 +63,30 @@ function status(state: State, title = SIGNS[state][0], hint = SIGNS[state][1]) {
   $("status-live").textContent = title;
   $("hint").replaceChildren(...hint.split(/(\[\w+\])/).map((part) => (part.startsWith("[") ? make("kbd", part.slice(1, -1)) : part)));
 }
-const PLACE = "cafe";
-$("backdrop").style.setProperty("--picture", `url("/places/${PLACE}/room.webp")`);
+let places: PlaceName[] = [];
+const listed = listPlaces().then((list) => {
+  places = list;
+  $("place").append(...list.map(({ name, title }) => new Option(title, name)));
+}).catch(console.error); // she can do without one
+/** The lesson happens where its unit does. In a free conversation the student can choose. */
+function whereTo(kind?: Kind): string | undefined {
+  const topic = $<HTMLSelectElement>("topic").value;
+  if (kind === "talk") return choosePlace(places, $<HTMLSelectElement>("place").value, topic ? Number(topic) + 1 : undefined);
+  return choosePlace(places, "", (home?.unit ?? 0) + 1, 0);
+}
+/** Today's place waits behind the start page. */
+async function showBackdrop() {
+  await listed;
+  const name = whereTo();
+  if (name) $("backdrop").style.setProperty("--picture", `url("/places/${name}/room.webp")`);
+}
 
 let home: Home | undefined;
 
 async function refreshHome() {
+  await loadHome().finally(() => void showBackdrop());
+}
+async function loadHome() {
   if (mocked) return showHome((home = (await import("./voice/mock")).MOCK_HOME));
   const response = await fetch(`/api/home?day=${today()}`);
   const data = await response.json();
@@ -196,7 +215,7 @@ async function start(kind: Kind) {
   $("recap").hidden = true;
   try {
     show("session");
-    status("loading", "Finding a table…", "Camille is on her way");
+    status("loading", "Finding a seat…", "Camille is on her way");
     const talking = kind === "talk";
     $("lesson-title").textContent = talking ? "Free conversation" : kind === "short" ? "Two minutes" : home ? home.units[home.unit].title : "Lesson";
     const withAvatar = $<HTMLInputElement>("use-avatar").checked;
@@ -205,7 +224,9 @@ async function start(kind: Kind) {
       player.context.resume(),
       mic.open(),
       import("./place").then(async (m) => {
-        const place = await m.loadPlace(PLACE).catch((error) => { console.error(error); return undefined; }); // she can do without one
+        await listed;
+        const name = whereTo(kind);
+        const place = name ? await m.loadPlace(name).catch((error) => { console.error(error); return undefined; }) : undefined;
         if (place) {
           m.showPicture($("stage"), place);
           ambience = new Ambience(player.context, `${place.folder}/sound.ogg`, $<HTMLInputElement>("volume").valueAsNumber);
@@ -522,7 +543,8 @@ else fetch("/api/session").then((r) => r.json()).then(
   (data) => {
     show(data.signedIn ? "ready" : "login");
     if (data.signedIn) refreshHome().catch(showHomeError);
+    else void showBackdrop();
     $("login-error").textContent = data.error ?? "";
   },
-  () => { show("login"); $("login-error").textContent = "Cannot reach the server."; },
+  () => { show("login"); void showBackdrop(); $("login-error").textContent = "Cannot reach the server."; },
 );

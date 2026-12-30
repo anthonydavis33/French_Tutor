@@ -1,0 +1,51 @@
+{
+  "camera": {
+    "distance": 2.6,
+    "above": 0.1,
+    "down": 0.17,
+    "fov": 22.6
+  },
+  "aspect": 2.4,
+  "eye": 1.21,
+  "table": 0.66,
+  "title": "Train",
+  "units": [
+    8,
+    10
+  ],
+  "tableEdge": 0.19,
+  "tableRadius": 6,
+  "steam": [
+    0.29,
+    -0.4,
+    0.73
+  ],
+  "cup": {
+    "at": [
+      0.29,
+      -0.4,
+      0.669
+    ],
+    "handle": 0.35
+  },
+  "key": {
+    "color": "#fff0dc",
+    "intensity": 3.4,
+    "from": [
+      -2,
+      0.8,
+      1.7
+    ]
+  },
+  "rim": {
+    "color": "#ffd9a8",
+    "intensity": 3.2,
+    "from": [
+      -1.8,
+      1.2,
+      -1.6
+    ]
+  },
+  "around": 1.2,
+  "fill": 0.22
+}

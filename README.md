@@ -83,6 +83,13 @@ means saying it out loud.
 Progress is saved in the `data` folder on this PC. Git ignores it, so **it is not backed up**. To back it up, stop the
 server and copy the folder. To start again from zero, stop the server and rename it.
 
+## Milestone 10 test (PC)
+
+1. Open the app. The picture behind the start page is the place of today's unit.
+2. Start a free conversation in each place: choose it under "Where". Does Camille fit in? Is the light on her right?
+3. Listen to each place without speaking. Is any sound too loud, or odd?
+4. Start today's lesson. It should happen in the place of its unit.
+
 ## Milestone 9 test (PC)
 
 1. In a lesson, wait half a minute before you answer. She should shift, look around and sip her coffee.
@@ -149,6 +156,7 @@ Google closes the session after 2 minutes of silence, and sessions last 15 minut
 - `src/place.ts`, `src/stage.ts`, `public/places/`: where she sits. [docs/PLACES.md](docs/PLACES.md) explains how places are made
 - `src/ambience.ts`: the background sound
 - `src/forearms.ts`: spreads the turn of her forearms, so that her wrists do not twist
+- `src/touch.ts`: lays her palms and fingers on the table by measuring her skin
 - `src/motion.ts`, `src/hands.ts`, `src/sip.ts`, `src/breath.ts`: how she moves, where her hands go, how she drinks and how she breathes
 - `src/strands.ts`: lights her hair as strands, with the model Epic published for Unreal. It needs a converted MetaHuman, because it uses a map of strand directions
 - `src/hair.ts`, `src/locks.ts`: hangs her hair on soft locks that swing. It works for any avatar whose hair part has "hair" in its name

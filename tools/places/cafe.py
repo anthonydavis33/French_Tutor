@@ -2,6 +2,7 @@
 import math, os, sys
 sys.path.insert(0, os.path.dirname(__file__))
 from place import *
+from props import *
 
 world = reset()
 world.node_tree.nodes["Background"].inputs[0].default_value = (0.75, 0.86, 1, 1)
@@ -169,36 +170,11 @@ def chair(x, y, turn):
     return seat
 
 
-def table(x, y, r, z, top=marble):
-    parts = [lathe((x, y, z), [(0.001, -0.028), (r - 0.01, -0.028), (r, -0.02), (r, -0.006), (r - 0.006, 0), (0.001, 0)], top, 96),
-             lathe((x, y, z), [(r + 0.001, -0.03), (r + 0.007, -0.03), (r + 0.007, -0.003), (r + 0.001, -0.003)], brass, 96)]
-    lathe((x, y, 0), [(0.001, 0), (0.23, 0), (0.22, 0.03), (0.05, 0.06), (0.03, 0.12), (0.03, z - 0.08), (0.12, z - 0.03)], slate)
-    return parts
-
-
-SAUCER = 0.009  # the cup stands this high above the table
-
-
-def saucer(x, y, z):
-    return lathe((x, y, z), [(0.001, 0.004), (0.04, 0.004), (0.075, 0.014), (0.077, 0.017), (0.04, SAUCER), (0.001, SAUCER)], china, 64)
-
-
-def cup(x, y, z, turn=0.0):
-    """Its handle points along x. `turn` turns it from there."""
-    out = Vector((math.cos(turn), math.sin(turn), 0))
-    bowl = [(0.026 + 0.017 * math.sin(math.pi / 2 * i / 14) ** 0.7, 0.005 + 0.082 * (1 - math.cos(math.pi / 2 * i / 14)) ** 0.9) for i in range(15)]
-    inside = [(max(0.001, r - 0.0025), h + 0.0035) for r, h in reversed(bowl[:-1])]
-    return [lathe((x, y, z), [(0.001, 0), (0.022, 0), *bowl, (0.0425, 0.0882), (0.0412, 0.0882), *inside, (0.001, 0.0085)], china, 64),
-            lathe((x, y, z + 0.074), [(0.001, 0), (0.034, 0), (0.0412, 0.0002)], crema, 64),
-            tube([tuple(Vector((x, y, z)) + out * r + Vector((0, 0, h))) for r, h in
-                  ((0.038, 0.074), (0.058, 0.078), (0.072, 0.063), (0.071, 0.043), (0.058, 0.028), (0.034, 0.03))], 0.0042, china)]
-
-
 # Tables in the room
 for x, y in ((-1.15, 2.15), (0.15, 3.1)):
-    table(x, y, 0.3, 0.72)
-    saucer(x + 0.08, y - 0.05, 0.72)
-    cup(x + 0.08, y - 0.05, 0.72 + SAUCER)
+    table(x, y, 0.3, 0.72, marble, brass, slate)
+    saucer(x + 0.08, y - 0.05, 0.72, china)
+    cup(x + 0.08, y - 0.05, 0.72 + SAUCER, china, crema)
 chair(-1.55, 1.75, 2.4)
 chair(-0.62, 2.3, -1.4)
 chair(-1.3, 2.8, 0.2)
@@ -209,8 +185,8 @@ plant((-1.72, 1.0, 0.6), 0.45, 0.3, 45, leaf, clay)
 plant((4.85, 3.9, 0), 1.7, 0.7, 70, leaf, clay)
 
 # Her table. Everything here stands in front of her.
-front = table(0, -0.62, 0.43, TABLE)  # leaves room for her elbows
-front.append(saucer(0.29, -0.40, TABLE))  # the cup is hers to pick up, so the app draws it
+front = table(0, -0.62, 0.43, TABLE, marble, brass, slate)  # leaves room for her elbows
+front.append(saucer(0.29, -0.40, TABLE, china))  # the cup is hers to pick up, so the app draws it
 tube([(0.235, -0.47, TABLE + 0.016), (0.255, -0.44, TABLE + 0.018), (0.3, -0.462, TABLE + 0.02), (0.34, -0.47, TABLE + 0.019)], 0.0028, steel)
 px, py = -0.29, -0.42
 front.append(lathe((px, py, TABLE), [(0.001, 0.003), (0.06, 0.003), (0.1, 0.014), (0.102, 0.017), (0.06, 0.008), (0.001, 0.008)], china, 64))
@@ -221,10 +197,5 @@ for i in range(11):  # a croissant is a row of rolls that shrink towards the end
     roll.rotation_euler = (0, 0, a)
     front.append(roll)
 
-export(os.path.abspath(sys.argv[sys.argv.index("--") + 1]), front,
-       height=int(sys.argv[sys.argv.index("--height") + 1]) if "--height" in sys.argv else 1440,
-       samples=int(sys.argv[sys.argv.index("--samples") + 1]) if "--samples" in sys.argv else 200,
-       extras={"tableEdge": 0.19, "tableRadius": 0.43, "steam": [0.29, -0.40, TABLE + 0.07], "key": {"color": "#fff1e0", "intensity": 3.6, "from": [-1.9, 1.1, 1.9]},
-               "rim": {"color": "#ffdcae", "intensity": 3, "from": [-2, 1.3, -1.5]}, "around": 1.3, "fill": 0.2,
-               "cup": {"at": [0.29, -0.40, TABLE + SAUCER], "handle": 0.35}},
-       cup=lambda: cup(0, 0, 0))
+finish(front, "Café", [1, 6, 13], lambda: cup(0, 0, 0, china, crema),
+       key={"color": "#fff1e0", "intensity": 3.6, "from": [-1.9, 1.1, 1.9]}, rim={"color": "#ffdcae", "intensity": 3, "from": [-2, 1.3, -1.5]}, around=1.3, fill=0.2)

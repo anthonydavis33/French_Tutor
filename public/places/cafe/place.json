@@ -8,6 +8,12 @@
   "aspect": 2.4,
   "eye": 1.21,
   "table": 0.66,
+  "title": "Café",
+  "units": [
+    1,
+    6,
+    13
+  ],
   "tableEdge": 0.19,
   "tableRadius": 0.43,
   "steam": [
@@ -15,6 +21,14 @@
     -0.4,
     0.73
   ],
+  "cup": {
+    "at": [
+      0.29,
+      -0.4,
+      0.669
+    ],
+    "handle": 0.35
+  },
   "key": {
     "color": "#fff1e0",
     "intensity": 3.6,
@@ -34,13 +48,5 @@
     ]
   },
   "around": 1.3,
-  "fill": 0.2,
-  "cup": {
-    "at": [
-      0.29,
-      -0.4,
-      0.669
-    ],
-    "handle": 0.35
-  }
+  "fill": 0.2
 }

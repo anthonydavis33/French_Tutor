@@ -1,0 +1,57 @@
+{
+  "camera": {
+    "distance": 2.6,
+    "above": 0.1,
+    "down": 0.17,
+    "fov": 22.6
+  },
+  "aspect": 2.4,
+  "eye": 1.21,
+  "table": 0.66,
+  "title": "Bookshop",
+  "units": [
+    2,
+    4,
+    9,
+    12,
+    15,
+    17,
+    19,
+    20
+  ],
+  "tableEdge": 0.19,
+  "tableRadius": 0.43,
+  "steam": [
+    0.29,
+    -0.4,
+    0.73
+  ],
+  "cup": {
+    "at": [
+      0.29,
+      -0.4,
+      0.669
+    ],
+    "handle": 0.35
+  },
+  "key": {
+    "color": "#eef3ff",
+    "intensity": 3.7,
+    "from": [
+      -1.6,
+      1.1,
+      2.2
+    ]
+  },
+  "rim": {
+    "color": "#ffc07a",
+    "intensity": 3.4,
+    "from": [
+      1.8,
+      1.4,
+      -1.5
+    ]
+  },
+  "around": 2,
+  "fill": 0.4
+}

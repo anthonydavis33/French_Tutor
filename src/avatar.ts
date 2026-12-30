@@ -2,12 +2,13 @@ import { TalkingHead } from "@met4citizen/talkinghead";
 import type { Object3D, SkinnedMesh, Vector3 } from "three";
 import { lightHair } from "./strands";
 import type { Player } from "./audio/player";
-import { type Arm, conjugate, crook, fingerAngles, fromAngles, type Hand, type Quat, reach, rotate, type Table, times, type Vec } from "./arms";
+import { type Arm, conjugate, crook, drop, fingerAngles, fromAngles, type Hand, type Quat, reach, rotate, type Table, times, type Vec } from "./arms";
 import { addTwist } from "./forearms";
 import { hangHair } from "./hair";
 import { ease } from "./lips/lips";
 import { type Mood, Motion, type Verdict } from "./motion";
 import type { Place } from "./place";
+import { outermost, palmGap, settle as layDown, type Skin } from "./touch";
 import { furnish, lightUp, type Stage } from "./stage";
 
 /** avatar.local.json is for avatars that must not be committed. It wins over avatar.json when it exists. */
@@ -143,7 +144,7 @@ async function seat(head: TalkingHead, place: Place, sitAt: (table: Table, shoul
   head.controls.update = () => {};
   const shoulders = at("LeftArm").add(at("RightArm")).multiplyScalar(0.5);
   sitAt({ height: eye.y - place.eye + place.table - shoulders.y, edge: eye.z + place.tableEdge - shoulders.z, radius: place.tableRadius }, [shoulders.x, shoulders.y, shoulders.z], [eye.x, eye.y, eye.z]);
-  return furnish(head as unknown as Stage, place, { eye, hands: [part("LeftHandMiddle1"), part("RightHandMiddle1")] });
+  return furnish(head as unknown as Stage, place, { eye, hands: ["Left", "Right"].map((name) => ({ palm: part(`${name}HandMiddle1`), tips: FINGERS.map((finger) => part(`${name}Hand${finger}3`)) })) });
 }
 
 /** The front of her lips. Faces differ, so it is measured on the skin. */
@@ -159,6 +160,41 @@ function lipsOf(head: TalkingHead, eye: Vec): Vec {
     }
   });
   return Number.isFinite(at[2]) ? at : [at[0], at[1], eye[2] + 0.04];
+}
+
+const FINGERS = ["Thumb", "Index", "Middle", "Ring", "Pinky"];
+/** The skin of both hands, as each bone sees it. */
+function skinOf(head: TalkingHead): Skin[] {
+  const root = head.armature as unknown as Object3D;
+  const bone = (name: string) => root.getObjectByName(name)!;
+  const spot = head.camera.position.clone() as Vector3;
+  const seenFrom = (from: Object3D, { x: a, y: b, z: c }: Vector3): Vec => {
+    const { x, y, z, w } = from.getWorldQuaternion(from.quaternion.clone());
+    const o = from.getWorldPosition(from.position.clone());
+    return rotate([-x, -y, -z, w], [a - o.x, b - o.y, c - o.z]);
+  };
+  const found = new Map<string, Vec[]>();
+  for (const side of ["Left", "Right"]) for (const part of ["", ...FINGERS.flatMap((finger) => [1, 2, 3].map((n) => finger + n))]) found.set(`${side}Hand${part}`, []);
+  root.traverse((thing) => {
+    const mesh = thing as SkinnedMesh;
+    if (!mesh.isSkinnedMesh) return;
+    const { skinIndex, skinWeight } = mesh.geometry.attributes;
+    for (let i = 0; i < skinIndex.count; i++) {
+      let most = 0;
+      for (let k = 1; k < 4; k++) if (skinWeight.getComponent(i, k) > skinWeight.getComponent(i, most)) most = k;
+      const owner = mesh.skeleton.bones[skinIndex.getComponent(i, most)];
+      found.get(owner.name)?.push(seenFrom(owner, mesh.localToWorld(mesh.getVertexPosition(i, spot))));
+    }
+  });
+  return ["Left", "Right"].map((side) => {
+    const skin = (part: string) => outermost(found.get(`${side}Hand${part}`)!);
+    return { palm: skin(""), fingers: FINGERS.map((name) => {
+      const joints = ["", `${name}1`, `${name}2`, `${name}3`].map((part) => bone(`${side}Hand${part}`));
+      // The first part of a finger, and most of all the base of the thumb, belongs to the palm. It must not stop the tip.
+      const step = (n: number) => seenFrom(joints[n], joints[n + 1].getWorldPosition(spot));
+      return { name, bones: [step(0), step(1), step(2)], skin: [[], skin(`${name}2`), skin(`${name}3`)] };
+    }) };
+  });
 }
 
 /** Where a handle lies in her hand. Outwards is to the side of her little finger, for both hands. */
@@ -179,9 +215,12 @@ function arms(head: TalkingHead): { move(left: Hand, right: Hand, breath: number
   const twist = sides.map(({ name }) => addTwist(head.armature as unknown as Object3D, name));
   const midpoint = (a: Vec, b: Vec) => a.map((n, i) => (n + b[i]) / 2) as Vec;
   let table: Table | undefined;
+  let skin: Skin[] | undefined;
   let seat: Vec | undefined; // between her shoulders, at the moment she sat down
   const sitAt = (at: Table, shoulders: Vec) => {
     table = at;
+    skin = skinOf(head);
+    if (skin.some(({ palm }) => !palm.length)) skin = undefined; // an avatar without separate hands
     seat = shoulders;
     const size = (sides[0].upper + sides[0].fore) / 0.5;
     return { height: at.height / size, size, seen: (place: Vec) => place.map((n, i) => (n - shoulders[i]) / size) as Vec };
@@ -204,12 +243,28 @@ function arms(head: TalkingHead): { move(left: Hand, right: Hand, breath: number
     const middle = seat ?? midpoint(roots[0].at, roots[1].at);
     sides.forEach(({ name, side, upper, fore }, i) => {
       const arm: Arm = { side, upper, fore, shoulder: roots[i].at.map((n, k) => n - middle[k]) as Vec };
-      const pose = reach(arm, hands[i], table);
+      let pose = reach(arm, hands[i], table);
+      const fingers = fingerAngles(side, hands[i]);
+      const { lay = 0 } = hands[i];
+      if (table && skin && lay > 0.01) {
+        const size = (upper + fore) / 0.5;
+        const { at: [x, y, z] } = hands[i];
+        const lifted = Math.max(0, y * size - table.height - drop(hands[i]) * size); // when she moves her hands
+        const down = (by: number) => { pose = reach(arm, { ...hands[i], at: [x, y - by / size, z] }, table); };
+        let by = 0;
+        const under = table.height + lifted; // fingers keep their bend while the hand lifts, instead of clinging to the table
+        for (let n = 0; n < 4; n++) { by += palmGap(skin[i], pose.wrist, pose.hand, under); down(by); }
+        for (const finger of skin[i].fingers) {
+          const joints = [1, 2, 3].map((n) => finger.name + n);
+          layDown(finger, pose.wrist, pose.hand, joints.map((joint) => fingers[joint]), under, lay ** 2).forEach((angles, n) => { fingers[joints[n]] = angles; });
+        }
+        if (lay < 1) down(by * lay);
+      }
       twist[i](pose.twist);
       set(`${name}Arm`, times(conjugate(roots[i].turn), pose.arm));
       set(`${name}ForeArm`, times(conjugate(pose.arm), pose.foreArm));
       set(`${name}Hand`, times(conjugate(pose.foreArm), pose.hand));
-      for (const [joint, angles] of Object.entries(fingerAngles(side, hands[i]))) set(`${name}Hand${joint}`, fromAngles(angles));
+      for (const [joint, angles] of Object.entries(fingers)) set(`${name}Hand${joint}`, fromAngles(angles));
     });
   };
   return { move, sitAt };

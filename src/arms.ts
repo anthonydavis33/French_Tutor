@@ -5,7 +5,7 @@
 export type Vec = [number, number, number];
 export type Quat = [number, number, number, number];
 /** Places are for an arm of 0.5 m from shoulder to wrist and are scaled to hers. x counts outwards on either side. */
-export interface Hand { at: Vec; /** Where the fingers point. */ fingers: Vec; /** Where the palm faces. */ palm: Vec; /** 0 flat to 1 fist. */ curl: number; /** Thumb and forefinger together, 0 to 1. */ pinch: number; /** Around the handle of a cup, 0 to 1. */ grip?: number; /** How far the elbow swings out from where it hangs, in radians. */ lift?: number; /** Something she holds, in metres from the wrist: across the hand, along the fingers, out of the palm. It gets where it should be even if her wrist cannot turn all the way. */ hold?: Vec; /** How strictly, 0 to 1. */ steady?: number }
+export interface Hand { at: Vec; /** Where the fingers point. */ fingers: Vec; /** Where the palm faces. */ palm: Vec; /** 0 flat to 1 fist. */ curl: number; /** Thumb and forefinger together, 0 to 1. */ pinch: number; /** Around the handle of a cup, 0 to 1. */ grip?: number; /** How far the elbow swings out from where it hangs, in radians. */ lift?: number; /** Something she holds, in metres from the wrist: across the hand, along the fingers, out of the palm. It gets where it should be even if her wrist cannot turn all the way. */ hold?: Vec; /** How strictly, 0 to 1. */ steady?: number; /** How much it lies on the table, 0 to 1. */ lay?: number }
 
 export const add = (a: Vec, b: Vec, k = 1): Vec => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 export const scale = (a: Vec, k: number): Vec => [a[0] * k, a[1] * k, a[2] * k];

@@ -1,0 +1,46 @@
+[
+  {
+    "name": "bookshop",
+    "title": "Bookshop",
+    "units": [
+      2,
+      4,
+      9,
+      12,
+      15,
+      17,
+      19,
+      20
+    ]
+  },
+  {
+    "name": "cafe",
+    "title": "Café",
+    "units": [
+      1,
+      6,
+      13
+    ]
+  },
+  {
+    "name": "park",
+    "title": "Park",
+    "units": [
+      3,
+      5,
+      7,
+      11,
+      14,
+      16,
+      18
+    ]
+  },
+  {
+    "name": "train",
+    "title": "Train",
+    "units": [
+      8,
+      10
+    ]
+  }
+]

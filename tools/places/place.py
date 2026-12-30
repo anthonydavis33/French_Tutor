@@ -89,7 +89,11 @@ def box(at, size, mat, bevel=0.006, turn=0.0, name="box"):
     thing.location, thing.rotation_euler = at, (0, 0, turn)
     if bevel:
         mod = thing.modifiers.new("bevel", "BEVEL")
-        mod.width, mod.segments = bevel, 2
+        mod.width, mod.segments = bevel, 2 if bevel < 0.03 else 6
+        if bevel >= 0.03:  # soft things such as cushions
+            mod.harden_normals = True
+            for polygon in thing.data.polygons:
+                polygon.use_smooth = True
     return thing
 
 
@@ -108,6 +112,19 @@ def ball(at, r, mat, squash=(1, 1, 1), name="ball"):
     n = 14
     thing = lathe(at, [(max(1e-4, r * math.sin(math.pi * i / n)), -r * math.cos(math.pi * i / n)) for i in range(n + 1)], mat, 28, name)
     thing.scale = squash
+    return thing
+
+
+def pillow(at, size, mat, square=0.4, turn=(0, 0, 0), name="pillow"):
+    """A soft, round-edged cushion with a smooth surface. `square` is 1 for an egg and close to 0 for a box."""
+    across, up = 48, 24
+    def bulge(n): return math.copysign(abs(n) ** square, n)
+    v = [(size[0] / 2 * bulge(math.cos(b)) * bulge(math.cos(a)), size[1] / 2 * bulge(math.cos(b)) * bulge(math.sin(a)), size[2] / 2 * bulge(math.sin(b)))
+         for b in (math.pi * (j / up - 0.5) for j in range(1, up)) for a in (2 * math.pi * i / across for i in range(across))]
+    f = [(j * across + i, j * across + (i + 1) % across, (j + 1) * across + (i + 1) % across, (j + 1) * across + i) for j in range(up - 2) for i in range(across)]
+    f += [tuple(reversed(range(across))), tuple((up - 2) * across + i for i in range(across))]
+    thing = _mesh(name, v, f, mat, True)
+    thing.location, thing.rotation_euler = at, turn
     return thing
 
 
@@ -188,9 +205,10 @@ def _export_glb(path, things, looks):
                               export_normals=looks, export_texcoords=False, export_yup=True)
 
 
-def export(folder, front, height=1440, samples=200, extras=None, cup=None):
+def export(folder, front, height=1440, samples=200, extras=None, cup=None, hard_sun=False):
     """Writes room.webp (the picture), light.hdr (the light around her head), front.glb (what stands in front of her) and
-    cup.glb (built by `cup` at the origin, because she picks it up and it is not in the picture)."""
+    cup.glb (built by `cup` at the origin, because she picks it up and it is not in the picture).
+    In `hard_sun` her stand-in casts no shadow, because its outline would show on the table."""
     os.makedirs(folder, exist_ok=True)
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
@@ -218,6 +236,8 @@ def export(folder, front, height=1440, samples=200, extras=None, cup=None):
             tube([(-0.2, 0.09, EYE - 0.32), (-0.27, -0.02, TABLE + 0.02), (-0.05, -0.3, TABLE + 0.05)], 0.03, skin)]
     for part in body:
         part.visible_camera = False
+        part.visible_shadow = not hard_sun
+        part.visible_glossy = False  # her real hands lie elsewhere, so a shiny table would give her away
 
     lens = bpy.data.cameras.new("camera")
     camera = bpy.data.objects.new("camera", lens)
@@ -245,8 +265,8 @@ def export(folder, front, height=1440, samples=200, extras=None, cup=None):
         _export_glb(os.path.join(folder, "front.glb"), front, False)
         if cup:
             _export_glb(os.path.join(folder, "cup.glb"), cup(), True)
-        with open(os.path.join(folder, "place.json"), "w") as f:
-            json.dump({"camera": CAMERA, "aspect": ASPECT, "eye": EYE, "table": TABLE, **(extras or {})}, f, indent=2)
+        with open(os.path.join(folder, "place.json"), "w", encoding="utf-8") as f:
+            json.dump({"camera": CAMERA, "aspect": ASPECT, "eye": EYE, "table": TABLE, **(extras or {})}, f, indent=2, ensure_ascii=False)
             f.write("\n")
     if "--save" in sys.argv:
         bpy.ops.wm.save_as_mainfile(filepath=sys.argv[sys.argv.index("--save") + 1])

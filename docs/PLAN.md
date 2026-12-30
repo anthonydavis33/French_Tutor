@@ -153,6 +153,9 @@ cup. She takes in an answer before she thinks about it, and her face shows how i
 Her breaths differ in length and depth, and she takes one before a phrase. Her tongue moves with t, d, n, l, k, r and th. A simulated ten-minute lesson in
 `test/sip.test.ts` checks for jumps, frozen moments and a cup in the way.
 
+**Milestone 10 is built.** There are a bookshop, a park and a train beside the café. Each unit has its place, and a free conversation can happen
+anywhere. A place is a folder that Blender writes, and the app finds it by itself.
+
 **To settle before milestone 12**
 - **Camille's license.** Epic allows MetaHumans in other engines, but its pages do not say whether a converted GLB may be
   handed out inside an app. Read the current EULA or ask Epic. The fallback is an avatar with a free license, such as `mpfb.glb`.

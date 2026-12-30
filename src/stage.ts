@@ -6,7 +6,7 @@ import { type CupMove, HANDLE } from "./sip";
 
 /** What the live view needs from the avatar library. */
 export interface Stage { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer }
-export interface Seat { /** Between her eyes. */ eye: THREE.Vector3; /** Her hands, measured on every picture. */ hands: THREE.Object3D[] }
+export interface Seat { /** Between her eyes. */ eye: THREE.Vector3; /** Her hands, measured on every picture. */ hands: { palm: THREE.Object3D; tips: THREE.Object3D[] }[] }
 
 /** Lights her the way the room is lit. Do this before she loads: a new light makes the graphics card prepare her all over again. */
 export async function lightUp({ scene, renderer }: Stage, place: Place) {
@@ -36,8 +36,8 @@ export async function furnish({ scene, camera }: Stage, place: Place, { eye, han
   scene.add(front.scene);
 
   const table = blender.point([0, -(place.tableEdge + place.tableRadius), 0]);
-  const shadows = hands.map(() => shadow());
-  scene.add(...shadows);
+  const shadows = hands.map(({ tips }) => ({ palm: shadow(), tips: tips.map(() => shadow(0.9)) }));
+  scene.add(...shadows.flatMap(({ palm, tips }) => [palm, ...tips]));
   const steam = place.steam && steamFrom(blender.point(place.steam));
   if (steam) scene.add(steam);
   const cup = place.cup && new LiveCup((await new GLTFLoader().loadAsync(`${place.folder}/cup.glb`)).scene, blender.point(place.cup.at), place.cup.handle);
@@ -50,13 +50,20 @@ export async function furnish({ scene, camera }: Stage, place: Place, { eye, han
     camera.position.set(eye.x, eye.y + above, eye.z + distance);
     camera.rotation.set(-down, 0, 0);
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
-    hands.forEach((hand, i) => {
-      hand.getWorldPosition(spot);
+    const shade = (thing: ReturnType<typeof shadow>, size: number, grows: number, dark: number, reach: number) => {
       const height = Math.max(0, spot.y - blender.table);
-      shadows[i].position.set(spot.x * 0.75, blender.table + 0.002, spot.z + 0.02);
-      shadows[i].scale.setScalar(0.17 + height * 0.8);
+      thing.position.set(spot.x, blender.table + 0.002, spot.z);
+      thing.scale.setScalar(size + height * grows);
       const inside = place.tableRadius - Math.hypot(spot.x - table.x, spot.z - table.z); // no shadow in the air next to the table
-      shadows[i].material.opacity = 0.62 * Math.max(0, 1 - height / 0.22) * Math.min(1, Math.max(0, inside / 0.06));
+      thing.material.opacity = dark * Math.max(0, 1 - height / reach) * Math.min(1, Math.max(0, inside / 0.03));
+    };
+    hands.forEach(({ palm, tips }, i) => {
+      palm.getWorldPosition(spot);
+      shade(shadows[i].palm, 0.14, 0.8, 0.75, 0.22);
+      tips.forEach((tip, k) => { // a small dark one where each finger touches
+        tip.localToWorld(spot.set(0, 0.012, 0));
+        shade(shadows[i].tips[k], 0.03, 0.5, 0.8, 0.05);
+      });
     });
     if (cup && move) cup.follow(move, move.hand, dt);
     if (cup && steam && rises) steam.position.copy(cup.model.position).add(rises);
@@ -105,12 +112,12 @@ class PlaceInApp {
   point([x, y, z]: [number, number, number]) { return new THREE.Vector3(x, z, -y).add(this.origin); }
 }
 
-function shadow() {
+function shadow(black = 0) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 64;
   const pen = canvas.getContext("2d")!;
   const fade = pen.createRadialGradient(32, 32, 0, 32, 32, 32);
-  for (const [at, dark] of [[0, 1], [0.35, 0.72], [0.7, 0.2], [1, 0]]) fade.addColorStop(at, `rgba(48,26,14,${dark})`);
+  for (const [at, dark] of [[0, 1], [0.35, 0.72], [0.7, 0.2], [1, 0]]) fade.addColorStop(at, `rgba(${[48, 26, 14].map((n) => Math.round(n * (1 - black)))},${dark})`);
   pen.fillStyle = fade;
   pen.fillRect(0, 0, 64, 64);
   const material = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, depthWrite: false, toneMapped: false });

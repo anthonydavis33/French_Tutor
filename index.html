@@ -43,6 +43,7 @@
             <div class="tile">
               <button id="start-talk"><strong>Free conversation</strong><span>Talk with Camille</span></button>
               <label>About <select id="topic"></select></label>
+              <label>Where <select id="place"><option value="">Wherever it fits</option></select></label>
             </div>
             <button id="start-chat" class="tile"><strong>Chat by text</strong><span>Write to Camille, no microphone needed</span></button>
             <button id="start-typing" class="tile"><strong>Typing exercises</strong><span id="typing-hint"></span></button>
@@ -102,9 +103,9 @@
         <div id="stage"><div id="avatar"></div></div>
         <header>
           <p id="lesson-title"></p>
-          <label id="sound" title="Café sound">
+          <label id="sound" title="Background sound">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" /></svg>
-            <input id="volume" type="range" min="0" max="1" step="0.05" value="0.5" aria-label="Café sound" />
+            <input id="volume" type="range" min="0" max="1" step="0.05" value="0.5" aria-label="Background sound" />
           </label>
           <button id="end">End lesson</button>
         </header>
